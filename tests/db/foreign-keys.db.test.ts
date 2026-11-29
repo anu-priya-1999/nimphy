@@ -63,30 +63,30 @@ describe('Database Foundation — Foreign Key & Integrity Tests', () => {
       // effective_to <= effective_from fails
       await expect(
         client.query(`
-          INSERT INTO rule_packs (pack_key, version, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
-          VALUES ('kdp_us', '1.0.0', '2026-01-01', '2025-12-31', '{}', 'hash_rp', 'Official KDP', '2026-01-01', 'draft');
+          INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
+          VALUES ('kdp_us', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2026-01-01', '2025-12-31', '{}', 'hash_rp', 'Official KDP', '2026-01-01', 'draft');
         `),
       ).rejects.toThrow(/check/i);
 
       // Same effective_from and effective_to fails (must be > effective_from)
       await expect(
         client.query(`
-          INSERT INTO rule_packs (pack_key, version, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
-          VALUES ('kdp_us', '1.0.0', '2026-01-01', '2026-01-01', '{}', 'hash_rp', 'Official KDP', '2026-01-01', 'draft');
+          INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
+          VALUES ('kdp_us', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2026-01-01', '2026-01-01', '{}', 'hash_rp', 'Official KDP', '2026-01-01', 'draft');
         `),
       ).rejects.toThrow(/check/i);
 
       // Valid rule pack insert
       await client.query(`
-        INSERT INTO rule_packs (pack_key, version, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
-        VALUES ('kdp_us', '1.0.0', '2026-01-01', '2026-12-31', '{"royalty": 0.7}', 'hash_rp_valid', 'Official KDP', '2026-01-01', 'published');
+        INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
+        VALUES ('kdp_us', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2026-01-01', '2026-12-31', '{"royalty": 0.7}', 'hash_rp_valid', 'Official KDP', '2026-01-01', 'published');
       `);
 
       // Duplicate (pack_key, version) fails
       await expect(
         client.query(`
-          INSERT INTO rule_packs (pack_key, version, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
-          VALUES ('kdp_us', '1.0.0', '2027-01-01', null, '{"royalty": 0.7}', 'hash_rp_valid_2', 'Official KDP', '2027-01-01', 'published');
+          INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, effective_to, content, content_hash, source_ref, source_retrieved_at, status)
+          VALUES ('kdp_us', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2027-01-01', null, '{"royalty": 0.7}', 'hash_rp_valid_2', 'Official KDP', '2027-01-01', 'published');
         `),
       ).rejects.toThrow(/unique/i);
     } finally {
@@ -114,16 +114,16 @@ describe('Database Foundation — Foreign Key & Integrity Tests', () => {
         [caseRes.rows[0].id],
       );
       const rpRes = await client.query(`
-        INSERT INTO rule_packs (pack_key, version, effective_from, content, content_hash, source_ref, source_retrieved_at, status)
-        VALUES ('kdp_no_action', '1.0.0', '2026-01-01', '{}', 'hash_na', 'KDP Doc', '2026-01-01', 'draft') RETURNING id;
+        INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, content, content_hash, source_ref, source_retrieved_at, status)
+        VALUES ('kdp_no_action', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2026-01-01', '{}', 'hash_na', 'KDP Doc', '2026-01-01', 'draft') RETURNING id;
       `);
 
       const rpId = rpRes.rows[0].id;
 
       await client.query(
         `
-        INSERT INTO calculation_runs (revision_id, rule_pack_id, engine_version, scenario_params, results, trace, results_hash)
-        VALUES ($1, $2, '1.0.0', '{}', '{"profit": 500}', '[]', 'hash_run');
+        INSERT INTO calculation_runs (revision_id, rule_pack_id, engine_version, request_params_hash, scenario_params, results, trace, results_hash)
+        VALUES ($1, $2, '1.0.0', 'sha256:0000000000000000000000000000000000000000000000000000000000000001', '{}', '{"profit": 500}', '[]', 'hash_run');
       `,
         [revRes.rows[0].id, rpId],
       );

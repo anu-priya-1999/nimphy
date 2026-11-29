@@ -39,6 +39,7 @@ describe('Database Foundation — Schema & Constraint Tests', () => {
         'case_revisions',
         'evidence_items',
         'idempotency_keys',
+        'revision_rule_pack_selections',
         'rule_packs',
       ]);
 

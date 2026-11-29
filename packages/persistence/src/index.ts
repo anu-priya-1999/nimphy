@@ -27,6 +27,10 @@ export {
   type BootstrapRolesOptions,
   type BootstrapOptions,
 } from './migrations/bootstrap';
+export {
+  finalizeRulePublisherFunction,
+  verifyRulePublisherFinalization,
+} from './migrations/finalize-rule-publisher';
 export type {
   MigrationFile,
   AppliedMigrationRecord,
@@ -88,6 +92,7 @@ export type {
   RequestCaseDeletionInput,
   SaveRevisionInput,
   GetRevisionInput,
+  GetRevisionByIdInput,
   GetRevisionResult,
   AttachEvidenceInput,
   CaseRepository,
@@ -98,6 +103,36 @@ export {
   PgIdempotencyRepository,
   createPgIdempotencyRepository,
 } from './idempotency/idempotency-repository';
+
+// Rule Pack Repository (STEP-013)
+export {
+  PgRulePackRepository,
+  createPgRulePackRepository,
+} from './rule-packs/rule-pack-repository';
+export type {
+  RulePackDbStatus,
+  RulePackRecord,
+  FindRulePacksCriteria,
+  PublishRulePackDbInput,
+  RulePackRepository,
+} from './rule-packs/types';
+
+// Calculation Runs & Revision Rule Pack Pinning Repository (STEP-013)
+export {
+  PgCalculationRepository,
+  createPgCalculationRepository,
+} from './calculations/calculation-repository';
+export type {
+  CalculationRunRuleRef,
+  CalculationRunRecord,
+  CalculationRunWithRulePack,
+  FindRunByRequestIdentityInput,
+  PinRulePackSelectionInput,
+  InsertCalculationRunInput,
+  InsertCalculationRunResult,
+  GetRunByIdForUserInput,
+  CalculationRepository,
+} from './calculations/types';
 export type {
   IdempotencyClaimResult,
   IdempotencyClaimInput,

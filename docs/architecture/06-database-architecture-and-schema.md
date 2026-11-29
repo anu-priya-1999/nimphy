@@ -419,8 +419,93 @@ Forward-only numbered SQL migrations (ADR-015 Accepted: plain SQL with a lightwe
 
 **Implementation staging:**
 - **Migration 001 (STEP-010):** establishes exactly the seven initial domain tables (`app_users`, `business_cases`, `case_revisions`, `evidence_items`, `rule_packs`, `calculation_runs`, `audit_log`), immutability triggers, the purge security definer functions, role privileges (`nimphy_app`, `nimphy_purge`), default ACL hardening, and internal metadata table `nimphy_meta.schema_migrations`.
-- **Subsequent migrations:** `memos` and `ai_invocations` (STEP-021), `dossiers` (STEP-022), payment tables `price_points`, `orders`, `payment_events`, `entitlements` (STEP-024), and `idempotency_keys` (STEP-012).
+- **Migration 002 (STEP-012):** establishes `idempotency_keys` with least-privilege `nimphy_app` grants.
+- **Migration 003 (STEP-013 — Architecture Accepted 2026-11-28; Implementation Unauthorized):** adds `rule_packs` selection columns (`marketplace`, `format`, `currency`), `calculation_runs.request_params_hash`, `revision_rule_pack_selections` with immutability trigger, and least-privilege operator publishing (`nimphy_operator`, `nimphy_operator_login`, `nimphy_rule_publisher`, `nimphy_publish_rule_pack`).
+- **Subsequent migrations:** `memos` and `ai_invocations` (STEP-021), `dossiers` (STEP-022), payment tables `price_points`, `orders`, `payment_events`, `entitlements` (STEP-024).
 - **Migration test staging:** Migration 001 tests cover immutability triggers, tombstone checks, title and revision checks, rule pack checks, cascade safety through the purge path, audit append-only behavior, and non-superuser role model verification (`tests/db/role-model.db.test.ts`). Payment-specific tests (entitlement `CHECK`, `payment_events` `SKIP LOCKED` claims, and payment lock-order concurrency) execute when their schema migrations are introduced in STEP-024.
+
+### 10.1 Migration 003 Design & Preconditions (STEP-013 — Architecture Accepted 2026-11-28; Implementation Unauthorized)
+
+**Intended schema changes:**
+1. **`rule_packs` selection columns & index:** add `marketplace text NOT NULL`, `format text NOT NULL CHECK (format IN ('ebook','paperback','hardcover'))`, `currency char(3) NOT NULL CHECK (currency IN ('USD','EUR','GBP','CAD','AUD','JPY'))`, and index `(marketplace, format, currency, status, effective_from, effective_to)`.
+2. **`calculation_runs.request_params_hash` & natural idempotency:** add `request_params_hash text NOT NULL` and `UNIQUE (revision_id, engine_version, request_params_hash)` while preserving `UNIQUE (revision_id, rule_pack_id, engine_version, results_hash)`.
+3. **`revision_rule_pack_selections` (one immutable Rule Pack per revision):**
+   - Columns: `revision_id uuid PRIMARY KEY REFERENCES case_revisions(id) ON DELETE CASCADE`, `rule_pack_id uuid NOT NULL REFERENCES rule_packs(id) ON DELETE NO ACTION`, `selected_as_of date NOT NULL`, `created_at timestamptz NOT NULL DEFAULT now()`.
+   - Immutability trigger rejects `UPDATE` and rejects `DELETE` unless `current_setting('nimphy.allow_purge', true) = 'on'`.
+   - Grants: `SELECT, INSERT` to `nimphy_app`; `UPDATE, DELETE` revoked from `nimphy_app`; `INSERT, UPDATE, DELETE` revoked from `nimphy_purge`.
+4. **Concurrency, atomicity & lifecycle:**
+   - **Guarantees:**
+     1. A calculation never leaves a committed `revision_rule_pack_selections` row without its corresponding successful `calculation_runs` row.
+     2. The `revision_rule_pack_selections` insertion (when first established), the successful `calculation_runs` insertion, and the calculation completion audit event (`calculation.run_completed` via `public.nimphy_write_audit_log(...)`) occur within **one database transaction**.
+     3. Pure calculation in `@nimphy/calc-engine` may execute outside the database transaction, but the transaction atomically establishes or verifies the pinned selection and persists the run.
+     4. If concurrent requests select different Rule Pack candidates (e.g., around a concurrent publish/retire), the request that loses the selection race discards its previous calculation result.
+     5. The losing request loads the winning pinned Rule Pack by ID—including if its status has subsequently become `retired`—recomputes using that Rule Pack, and only then persists its run.
+     6. Failed calculations (missing Rule Pack, engine bounds violation, or validation error) never open a selection-pinning transaction and never commit a `revision_rule_pack_selections` row.
+     7. Concurrent requests with identical `(revision_id, engine_version, request_params_hash)` converge on one persisted `calculation_runs` row.
+   - **Transaction boundaries & retry behavior:** An ordinary lookup alone does not provide these guarantees; they are enforced by combining a pre-transaction read/compute step with an atomic persistence transaction and race-loser retry loop:
+     - *Fast-path idempotency read:* Check `calculation_runs` by `(revision_id, engine_version, request_params_hash)`; if found, return the persisted run immediately.
+     - *Pre-transaction compute:* Read `revision_rule_pack_selections` for `revision_id` (if present, load that pinned Rule Pack by ID regardless of `published`/`retired` status; otherwise select the candidate via `selectRulePack`). Run `@nimphy/calc-engine` outside the transaction; if it fails, abort without writing to the database.
+     - *Atomic persistence transaction:* Open a transaction, `INSERT INTO public.revision_rule_pack_selections (revision_id, rule_pack_id, selected_as_of) VALUES (...) ON CONFLICT (revision_id) DO NOTHING`, then re-read `rule_pack_id` for `revision_id`. If the winning `rule_pack_id` differs from the Rule Pack used for the pre-transaction calculation, **roll back the transaction**, discard the stale calculation result, load the winning pinned Rule Pack by ID (even if `retired`), recompute, and re-enter the persistence transaction. Once the pinned `rule_pack_id` matches, insert into `calculation_runs` using `INSERT INTO public.calculation_runs (...) VALUES (...) ON CONFLICT (revision_id, engine_version, request_params_hash) DO NOTHING RETURNING ...` to distinguish a newly created run from an idempotent replay. Only the transaction that successfully inserts a new `calculation_runs` row (i.e., `INSERT ... RETURNING` returns a row) writes `calculation.run_completed` via `public.nimphy_write_audit_log(...)` in the same transaction. A transaction that loses the `calculation_runs` unique-key race (no row returned) must roll back/discard its stale result, fetch the winning persisted run, and return it without writing another audit event. Failed calculations must never commit a Rule Pack selection.
+   - **Lifecycle:** Retired Rule Packs remain usable for historical pinned calculations; recalculation under new rules requires a new `case_revision`. Engine-version upgrades preserve historical runs under prior `engine_version` rows.
+
+**Canonical `request_params_hash` and `results_hash` contracts:**
+- `request_params_hash = hashCanonicalJson({ requestParamsSchemaVersion: 1, sensitivityDrivers: normalizedSensitivityDrivers })` (RFC 8785 JCS + SHA-256), where `normalizedSensitivityDrivers` is sorted by `driver` UTF-16 code-point order and `costVariancePercent` is normalized to canonical exact decimal string. `requestParamsSchemaVersion: 1` prevents hash collisions if request parameters evolve in future versions.
+- `results_hash = hashCanonicalJson(envelope)` over the canonical envelope: `resultsHashSchemaVersion: 1`, `revisionId`, `inputsHash`, `inputsSchemaVersion`, UTC `asOf` (`YYYY-MM-DD`), `requestParamsHash`, normalized `sensitivityDrivers`, `rulePack` (`id`, `packKey`, `version`, `contentHash`, `marketplace`, `format`, `currency`), `engineVersion`, and normalized financial `results` (excluding presentation-only fields such as `disclaimer`, `isIllustrative`, `createdAt`, `runId`, and `missingEvidence`). `calculation_runs.trace` is persisted and immutable but excluded from `results_hash`; a separate `trace_hash` is reserved only as a future option if independent trace verification is needed.
+
+**Operator publishing security (least privilege, trust boundary, and ownership transfer):**
+- `nimphy_operator` (`NOLOGIN`) and `nimphy_operator_login` (`LOGIN`, `GRANT nimphy_operator TO nimphy_operator_login WITH INHERIT FALSE, SET TRUE`). The intended publishing runtime is a protected GitHub Actions workflow storing `nimphy_operator_login` credentials exclusively in protected GitHub Environment Secrets; human operators must not receive these credentials or direct PostgreSQL publishing access.
+- Dedicated `NOLOGIN` function-owner role `nimphy_rule_publisher` (no schema/migration ownership, `NOSUPERUSER NOCREATEDB NOCREATEROLE`) owns `public.nimphy_publish_rule_pack(...)` (`SECURITY DEFINER`, `SET search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO nimphy_operator`) once privileged post-migration finalization completes.
+- All object and routine references inside the `SECURITY DEFINER` function body must be schema-qualified, including `public.rule_packs` and `public.nimphy_write_audit_log(...)`.
+- `nimphy_rule_publisher` holds `USAGE` on `public`, `SELECT, INSERT` on `public.rule_packs`, and `EXECUTE` on `public.nimphy_write_audit_log`. Neither `nimphy_operator` nor `nimphy_app` has direct `INSERT`, `UPDATE`, or `DELETE` privileges on `public.rule_packs`.
+- **Content-hash & SQL defense-in-depth boundary:**
+  - **Trusted TypeScript publisher CLI:** validates Rule Pack structure (`parseRulePack`) and verifies RFC 8785 canonical `content_hash` (`verifyRulePackContentHash`) before invoking the database function, connecting via `createDatabasePool({ role: 'nimphy_operator' })`.
+  - **PostgreSQL publication function (`public.nimphy_publish_rule_pack`):** SQL checks are defense-in-depth guards—not substitutes for TypeScript structural validation or RFC 8785 verification. The function enforces `status = 'published'`, `content_hash ~ '^sha256:[0-9a-f]{64}$'`, `jsonb_typeof(content) = 'object'`, presence of required top-level `content` keys, required publication metadata, and database constraints.
+  - **Idempotency & immutability:** Uses `UNIQUE (pack_key, version)` as the concurrency-safe identity boundary (`INSERT ... ON CONFLICT (pack_key, version) DO NOTHING RETURNING ...` plus re-read on conflict, not only a pre-insert lookup). On conflict, it compares the complete immutable artifact metadata (`pack_key`, `version`, `content`, `content_hash`, `marketplace`, `format`, `currency`, `effective_from`, `effective_to`, `source_ref`, `source_retrieved_at`, and `status`, excluding generated `id` and `created_at`, and respecting PostgreSQL `jsonb` semantic equality without claiming byte-for-byte JSON formatting preservation). Identical existing artifacts return the existing record without inserting a row or writing a duplicate `rule_pack.published` audit event; conflicting artifacts fail closed. Genuinely new publications write `rule_pack.published` atomically via `public.nimphy_write_audit_log(...)`.
+  - **Threat boundary:** Compromise of the trusted publishing runtime or `nimphy_operator_login` credential could bypass the TypeScript CLI; this design does not protect against a compromised service credential, database owner, or superuser.
+- **Safe lifecycle, ownership transfer & deployment prerequisite:**
+  1. **Administrative bootstrap (before migrations):** Provision `nimphy_operator` (`NOLOGIN`), `nimphy_operator_login` (`LOGIN`, `INHERIT FALSE, SET TRUE`), and `nimphy_rule_publisher` (`NOLOGIN`). Never establish a permanent role-membership path allowing `nimphy_migrator`, `nimphy_migrator_login`, `nimphy_operator`, `nimphy_operator_login`, or `nimphy_app` to assume `nimphy_rule_publisher`.
+  2. **Migration 003 (running as `nimphy_migrator`):** Create `public.nimphy_publish_rule_pack(...)` as `SECURITY DEFINER` with `SET search_path = public, pg_temp` and revoke execution from `PUBLIC`. **Do not grant `EXECUTE` to `nimphy_operator` while the function is still owned by `nimphy_migrator`**, and leave no other unintended caller with execution access. An ordinary migration role (`nimphy_migrator`, `NOSUPERUSER NOCREATEROLE`) cannot transfer ownership to `nimphy_rule_publisher` without membership and schema privileges, and permanent membership must not be granted to `nimphy_migrator` as a workaround.
+  3. **Privileged post-migration finalization (administrative `SUPERUSER` / DBA principal):** PostgreSQL superusers can change function ownership without assuming the new owner role. In a single administrative transaction, execute `ALTER FUNCTION public.nimphy_publish_rule_pack(<exact argument types>) OWNER TO nimphy_rule_publisher;`, ensure `PUBLIC` has no `EXECUTE` permission, grant `EXECUTE` only to `nimphy_operator`, and verify `proowner`, `prosecdef`, `proconfig`, effective function ACL, and the three functional roles (`nimphy_operator`, `nimphy_operator_login`, `nimphy_rule_publisher`) plus their membership graph. **Fail closed** on any verification failure: the deployment must fail, `nimphy_operator` must remain unable to invoke the function in its temporary `nimphy_migrator` ownership state, and deployment must never silently continue with weaker privileges.
+  4. **Deployment ordering prerequisite:** In `.github/workflows/ci.yml`, `pnpm db:bootstrap` (`scripts/db-bootstrap.mjs`) runs *before* `pnpm db:migrate` (`scripts/db-migrate.mjs`) against an ephemeral CI `postgres:16` container; the repository does not yet wire a protected post-migration deployment step or administrative `SUPERUSER` / DBA credential, and `bootstrap.sql`/`bootstrap.ts` must be extended to provision and audit `nimphy_operator`, `nimphy_operator_login`, and `nimphy_rule_publisher`. Administrative credentials must never be exposed to untrusted pull-request workflows or to the Rule Pack publisher runtime (`nimphy_operator_login`).
+
+**Existing data safety & preflight SQL (read-only):**
+Historical backfill preconditions apply only when migrating an existing populated database; a fresh future Nimphy database must follow the documented bootstrap (`pnpm db:bootstrap`) and forward-only migration sequence (`pnpm db:migrate`). Never assume an existing database has zero rows without inspecting it, and do not run preflight queries against a nonexistent persistent database. When an existing database is present, run these read-only queries before Migration 003:
+```sql
+-- 1. Rule Pack row count and metadata
+SELECT count(*) AS rule_pack_count FROM public.rule_packs;
+SELECT id, pack_key, version, status, effective_from, effective_to, content_hash FROM public.rule_packs ORDER BY pack_key, version;
+
+-- 2. Calculation-run row count
+SELECT count(*) AS calculation_run_count FROM public.calculation_runs;
+
+-- 3. Distinct Rule Packs per revision
+SELECT revision_id, count(DISTINCT rule_pack_id) AS distinct_packs FROM public.calculation_runs GROUP BY revision_id;
+
+-- 4. Existing scenario_params inspection for request_params_hash derivation
+SELECT id, revision_id, engine_version, scenario_params FROM public.calculation_runs ORDER BY created_at;
+
+-- 5. Revisions with ambiguous (>1) Rule Packs
+SELECT revision_id FROM public.calculation_runs GROUP BY revision_id HAVING count(DISTINCT rule_pack_id) > 1;
+
+-- 6. Duplicate (revision_id, engine_version, request_params_hash) identity check (after deriving historical hashes)
+-- Replace `derived_hashes(id, request_params_hash)` with the preflight-derived mapping from query 4.
+WITH derived_hashes (id, request_params_hash) AS (
+  VALUES (NULL::uuid, NULL::text) -- populated by preflight script from query 4
+)
+SELECT
+  cr.revision_id,
+  cr.engine_version,
+  dh.request_params_hash,
+  count(*) AS duplicate_count,
+  array_agg(cr.id ORDER BY cr.created_at) AS run_ids
+FROM public.calculation_runs cr
+JOIN derived_hashes dh ON dh.id = cr.id
+GROUP BY cr.revision_id, cr.engine_version, dh.request_params_hash
+HAVING count(*) > 1;
+```
+- **Empty-database path:** if both tables have 0 rows, apply DDL directly in one transaction.
+- **Populated-database backfill path:** requires an authoritative manifest mapping existing `(pack_key, version)` rows to `(marketplace, format, currency)` and deterministic `scenario_params` containing `sensitivityDrivers` to compute `request_params_hash` and `revision_rule_pack_selections` (`selected_as_of` from `case_revisions.created_at` UTC date).
+- **Fail-closed & duplicate-identity rule:** duplicate `(revision_id, engine_version, request_params_hash)` identities detected by query 6 must be investigated—ambiguous rows must **never** be silently merged or deleted. If any existing row lacks manifest metadata, any revision has `> 1` distinct `rule_pack_id`, `scenario_params` cannot unambiguously yield `request_params_hash`, or duplicate `(revision_id, engine_version, request_params_hash)` identities exist, **abort Migration 003** before enforcing the unique constraint. Migration 003 runs inside a single advisory-locked transaction (`BEGIN ... COMMIT / ROLLBACK`) so any failure rolls back cleanly.
 
 ## 11. Audit requirements
 

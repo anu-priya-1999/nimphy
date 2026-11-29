@@ -8,6 +8,7 @@ export interface BootstrapRolesOptions {
     nimphy_migrator?: string[];
     nimphy_app?: string[];
     nimphy_purge?: string[];
+    nimphy_operator?: string[];
   };
 }
 
@@ -31,6 +32,7 @@ export function getBootstrapRolesSql(options: BootstrapRolesOptions = {}): strin
   const migratorLogins = options.allowedMembers?.nimphy_migrator ?? ['nimphy_migrator_login'];
   const appLogins = options.allowedMembers?.nimphy_app ?? ['nimphy_app_login'];
   const purgeLogins = options.allowedMembers?.nimphy_purge ?? ['nimphy_purge_login'];
+  const operatorLogins = options.allowedMembers?.nimphy_operator ?? ['nimphy_operator_login'];
 
   // Validate allow-lists: reject empty, duplicate, or overlapping configurations
   if (migratorLogins.length === 0) {
@@ -41,6 +43,9 @@ export function getBootstrapRolesSql(options: BootstrapRolesOptions = {}): strin
   }
   if (purgeLogins.length === 0) {
     throw new Error('Bootstrap failed: purge login allow-list cannot be empty');
+  }
+  if (operatorLogins.length === 0) {
+    throw new Error('Bootstrap failed: operator login allow-list cannot be empty');
   }
 
   const findDuplicates = (arr: string[]) => {
@@ -71,21 +76,35 @@ export function getBootstrapRolesSql(options: BootstrapRolesOptions = {}): strin
       `Bootstrap failed: duplicate login principal "${purgeDupes[0]}" in purge login allow-list`,
     );
   }
+  const operatorDupes = findDuplicates(operatorLogins);
+  if (operatorDupes.length > 0) {
+    throw new Error(
+      `Bootstrap failed: duplicate login principal "${operatorDupes[0]}" in operator login allow-list`,
+    );
+  }
 
   const appSet = new Set(appLogins);
   const purgeSet = new Set(purgeLogins);
+  const operatorSet = new Set(operatorLogins);
 
   for (const m of migratorLogins) {
-    if (appSet.has(m) || purgeSet.has(m)) {
+    if (appSet.has(m) || purgeSet.has(m) || operatorSet.has(m)) {
       throw new Error(
         `Bootstrap failed: overlapping login principal "${m}" configured across multiple functional role allow-lists`,
       );
     }
   }
   for (const a of appLogins) {
-    if (purgeSet.has(a)) {
+    if (purgeSet.has(a) || operatorSet.has(a)) {
       throw new Error(
         `Bootstrap failed: overlapping login principal "${a}" configured across multiple functional role allow-lists`,
+      );
+    }
+  }
+  for (const p of purgeLogins) {
+    if (operatorSet.has(p)) {
+      throw new Error(
+        `Bootstrap failed: overlapping login principal "${p}" configured across multiple functional role allow-lists`,
       );
     }
   }
@@ -100,11 +119,12 @@ DECLARE
   m RECORD;
   policy text := '${policy}';
   insecure_attrs text[];
-  expected_roles text[] := ARRAY['nimphy_migrator', 'nimphy_app', 'nimphy_purge'];
+  expected_roles text[] := ARRAY['nimphy_migrator', 'nimphy_app', 'nimphy_purge', 'nimphy_operator', 'nimphy_rule_publisher'];
   migrator_logins text[] := ${toPgArray(migratorLogins)};
   app_logins text[] := ${toPgArray(appLogins)};
   purge_logins text[] := ${toPgArray(purgeLogins)};
-  allowed_logins text[] := ${toPgArray([...migratorLogins, ...appLogins, ...purgeLogins])};
+  operator_logins text[] := ${toPgArray(operatorLogins)};
+  allowed_logins text[] := ${toPgArray([...migratorLogins, ...appLogins, ...purgeLogins, ...operatorLogins])};
   role_item text;
   has_inherit_col boolean;
   has_set_col boolean;
@@ -119,6 +139,9 @@ BEGIN
   END IF;
   IF array_length(purge_logins, 1) IS NULL OR array_length(purge_logins, 1) = 0 THEN
     RAISE EXCEPTION 'Bootstrap failed: purge login allow-list cannot be empty';
+  END IF;
+  IF array_length(operator_logins, 1) IS NULL OR array_length(operator_logins, 1) = 0 THEN
+    RAISE EXCEPTION 'Bootstrap failed: operator login allow-list cannot be empty';
   END IF;
 
   FOR r IN
@@ -149,6 +172,15 @@ BEGIN
   END LOOP;
 
   FOR r IN
+    SELECT login_name, count(*) AS cnt
+    FROM unnest(operator_logins) AS login_name
+    GROUP BY login_name
+    HAVING count(*) > 1
+  LOOP
+    RAISE EXCEPTION 'Bootstrap failed: duplicate login principal "%" in operator login allow-list', r.login_name;
+  END LOOP;
+
+  FOR r IN
     SELECT login_name
     FROM (
       SELECT unnest(migrator_logins) AS login_name
@@ -159,9 +191,21 @@ BEGIN
       INTERSECT
       SELECT unnest(purge_logins) AS login_name
       UNION ALL
+      SELECT unnest(migrator_logins) AS login_name
+      INTERSECT
+      SELECT unnest(operator_logins) AS login_name
+      UNION ALL
       SELECT unnest(app_logins) AS login_name
       INTERSECT
       SELECT unnest(purge_logins) AS login_name
+      UNION ALL
+      SELECT unnest(app_logins) AS login_name
+      INTERSECT
+      SELECT unnest(operator_logins) AS login_name
+      UNION ALL
+      SELECT unnest(purge_logins) AS login_name
+      INTERSECT
+      SELECT unnest(operator_logins) AS login_name
     ) AS ov
   LOOP
     RAISE EXCEPTION 'Bootstrap failed: overlapping login principal "%" configured across multiple functional role allow-lists', r.login_name;
@@ -263,9 +307,10 @@ BEGIN
     IF NOT (
       (m.functional_role = 'nimphy_migrator' AND (m.member_name = ANY(migrator_logins) OR m.member_name = current_user)) OR
       (m.functional_role = 'nimphy_app' AND (m.member_name = ANY(app_logins) OR m.member_name = current_user)) OR
-      (m.functional_role = 'nimphy_purge' AND (m.member_name = ANY(purge_logins) OR m.member_name = current_user))
+      (m.functional_role = 'nimphy_purge' AND (m.member_name = ANY(purge_logins) OR m.member_name = current_user)) OR
+      (m.functional_role = 'nimphy_operator' AND (m.member_name = ANY(operator_logins) OR m.member_name = current_user))
     ) THEN
-      RAISE EXCEPTION 'Bootstrap failed: functional role "%" has unauthorized member principal "%" (only designated service logins or current administrative user may assume functional roles)',
+      RAISE EXCEPTION 'Bootstrap failed: functional role "%" has unauthorized member principal "%" (only designated service logins or current administrative user may assume functional roles; nimphy_rule_publisher must have zero members)',
         m.functional_role, m.member_name;
     END IF;
   END LOOP;
@@ -393,6 +438,43 @@ BEGIN
     END IF;
   END LOOP;
 
+  FOREACH role_item IN ARRAY operator_logins LOOP
+    pam_record := NULL;
+    IF has_inherit_col AND has_set_col THEN
+      EXECUTE '
+        SELECT pam.admin_option, pam.inherit_option, pam.set_option
+        FROM pg_auth_members pam
+        JOIN pg_roles f_role ON f_role.oid = pam.roleid
+        JOIN pg_roles mem ON mem.oid = pam.member
+        WHERE f_role.rolname = ''nimphy_operator'' AND mem.rolname = $1'
+      INTO pam_record
+      USING role_item;
+    ELSE
+      SELECT pam.admin_option, false AS inherit_option, true AS set_option
+      INTO pam_record
+      FROM pg_auth_members pam
+      JOIN pg_roles f_role ON f_role.oid = pam.roleid
+      JOIN pg_roles mem ON mem.oid = pam.member
+      WHERE f_role.rolname = 'nimphy_operator' AND mem.rolname = role_item;
+    END IF;
+
+    IF pam_record IS NULL THEN
+      RAISE EXCEPTION 'Bootstrap failed: designated service login "%" is missing required direct membership in functional role "nimphy_operator"', role_item;
+    END IF;
+
+    IF pam_record.admin_option THEN
+      RAISE EXCEPTION 'Bootstrap failed: membership of "%" in functional role "nimphy_operator" has admin_option = true (expected ADMIN FALSE)', role_item;
+    END IF;
+
+    IF has_inherit_col AND pam_record.inherit_option THEN
+      RAISE EXCEPTION 'Bootstrap failed: membership of "%" in functional role "nimphy_operator" has inherit_option = true (expected INHERIT FALSE)', role_item;
+    END IF;
+
+    IF has_set_col AND NOT pam_record.set_option THEN
+      RAISE EXCEPTION 'Bootstrap failed: membership of "%" in functional role "nimphy_operator" has set_option = false (expected SET TRUE)', role_item;
+    END IF;
+  END LOOP;
+
   -- 7. Audit service login principals'' direct and transitive memberships (must only assume intended functional role)
   FOR m IN
     WITH RECURSIVE login_memberships AS (
@@ -445,6 +527,16 @@ BEGIN
       END IF;
     ELSIF m.login_name = ANY(purge_logins) THEN
       IF m.granted_role <> 'nimphy_purge' THEN
+        IF m.depth = 1 THEN
+          RAISE EXCEPTION 'Bootstrap failed: service login "%" has unexpected direct role membership: "%" (service logins must be members only of their designated functional role)',
+            m.login_name, m.granted_role;
+        ELSE
+          RAISE EXCEPTION 'Bootstrap failed: service login "%" has unexpected transitive role membership: "%" via path % (service logins must not acquire additional privileges)',
+            m.login_name, m.granted_role, array_to_string(m.path, ' -> ');
+        END IF;
+      END IF;
+    ELSIF m.login_name = ANY(operator_logins) THEN
+      IF m.granted_role <> 'nimphy_operator' THEN
         IF m.depth = 1 THEN
           RAISE EXCEPTION 'Bootstrap failed: service login "%" has unexpected direct role membership: "%" (service logins must be members only of their designated functional role)',
             m.login_name, m.granted_role;
@@ -524,11 +616,13 @@ export async function bootstrapDatabase(
   await client.query(getBootstrapDatabaseSql(options.dbName));
 
   // 3. In local / test setups, grant role memberships to CURRENT_USER so the session can test SET ROLE
+  // Note: nimphy_rule_publisher is NEVER granted to CURRENT_USER or any login/functional role.
   if (options.grantToCurrentUser) {
     await client.query(`
       GRANT nimphy_migrator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
       GRANT nimphy_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
       GRANT nimphy_purge TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+      GRANT nimphy_operator TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
     `);
   }
 }

@@ -46,6 +46,12 @@ export async function bootstrap(databaseUrl) {
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge') THEN
           CREATE ROLE nimphy_purge WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
         END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_operator') THEN
+          CREATE ROLE nimphy_operator WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+        END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_rule_publisher') THEN
+          CREATE ROLE nimphy_rule_publisher WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+        END IF;
 
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_migrator_login') THEN
           CREATE ROLE nimphy_migrator_login WITH LOGIN PASSWORD 'migrator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
@@ -56,10 +62,14 @@ export async function bootstrap(databaseUrl) {
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge_login') THEN
           CREATE ROLE nimphy_purge_login WITH LOGIN PASSWORD 'purge_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
         END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_operator_login') THEN
+          CREATE ROLE nimphy_operator_login WITH LOGIN PASSWORD 'operator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+        END IF;
 
         GRANT nimphy_migrator TO nimphy_migrator_login WITH INHERIT FALSE, SET TRUE;
         GRANT nimphy_app TO nimphy_app_login WITH INHERIT FALSE, SET TRUE;
         GRANT nimphy_purge TO nimphy_purge_login WITH INHERIT FALSE, SET TRUE;
+        GRANT nimphy_operator TO nimphy_operator_login WITH INHERIT FALSE, SET TRUE;
       END $$;
     `);
 

@@ -147,6 +147,11 @@ jobs:
           DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test
         run: pnpm db:migrate
 
+      - name: Finalize Rule Pack publisher ownership and grants (ADR-026)
+        env:
+          DBA_DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test
+        run: pnpm db:finalize-rule-publisher
+
       - name: Run PostgreSQL integration, constraint, and immutability tests
         env:
           DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test

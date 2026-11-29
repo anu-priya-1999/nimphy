@@ -69,6 +69,12 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge') THEN
             CREATE ROLE nimphy_purge WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_operator') THEN
+            CREATE ROLE nimphy_operator WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+          END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_rule_publisher') THEN
+            CREATE ROLE nimphy_rule_publisher WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+          END IF;
 
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_migrator_login') THEN
             CREATE ROLE nimphy_migrator_login WITH LOGIN PASSWORD 'migrator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
@@ -79,10 +85,14 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge_login') THEN
             CREATE ROLE nimphy_purge_login WITH LOGIN PASSWORD 'purge_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_operator_login') THEN
+            CREATE ROLE nimphy_operator_login WITH LOGIN PASSWORD 'operator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+          END IF;
 
           GRANT nimphy_migrator TO nimphy_migrator_login WITH INHERIT FALSE, SET TRUE;
           GRANT nimphy_app TO nimphy_app_login WITH INHERIT FALSE, SET TRUE;
           GRANT nimphy_purge TO nimphy_purge_login WITH INHERIT FALSE, SET TRUE;
+          GRANT nimphy_operator TO nimphy_operator_login WITH INHERIT FALSE, SET TRUE;
         END $$;
       `);
 
@@ -410,16 +420,18 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
   });
 
   it('successfully applies migrations using non-superuser migration login via SET ROLE nimphy_migrator', async () => {
-    // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001 & 002
+    // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001, 002 & 003
     const report = await runMigrations(migratorLoginPool, { migrationsDir: MIGRATIONS_DIR });
 
-    expect(report.totalMigrations).toBe(2);
-    expect(report.appliedCount).toBe(2);
+    expect(report.totalMigrations).toBe(3);
+    expect(report.appliedCount).toBe(3);
     expect(report.skippedCount).toBe(0);
     expect(report.migrations[0]?.name).toBe('initial_schema');
     expect(report.migrations[0]?.status).toBe('applied');
     expect(report.migrations[1]?.name).toBe('idempotency_keys');
     expect(report.migrations[1]?.status).toBe('applied');
+    expect(report.migrations[2]?.name).toBe('calculations_and_rule_pack_publishing');
+    expect(report.migrations[2]?.status).toBe('applied');
 
     // Confirm metadata was recorded in nimphy_meta.schema_migrations
     const client = await migratorLoginPool.connect();
@@ -428,11 +440,13 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       const res = await client.query(
         'SELECT version, name FROM nimphy_meta.schema_migrations ORDER BY version ASC;',
       );
-      expect(res.rows).toHaveLength(2);
+      expect(res.rows).toHaveLength(3);
       expect(res.rows[0].version).toBe(1);
       expect(res.rows[0].name).toBe('initial_schema');
       expect(res.rows[1].version).toBe(2);
       expect(res.rows[1].name).toBe('idempotency_keys');
+      expect(res.rows[2].version).toBe(3);
+      expect(res.rows[2].name).toBe('calculations_and_rule_pack_publishing');
     } finally {
       await client.query('RESET ROLE;').catch(() => {});
       client.release();
@@ -472,6 +486,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
         'case_revisions',
         'evidence_items',
         'idempotency_keys',
+        'revision_rule_pack_selections',
         'rule_packs',
         'schema_migrations',
       ]);
@@ -942,8 +957,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
 
         try {
           const rep = await runMigrations(migTargetPool, { migrationsDir: MIGRATIONS_DIR });
-          expect(rep.appliedCount).toBe(2);
-          expect(rep.totalMigrations).toBe(2);
+          expect(rep.appliedCount).toBe(3);
+          expect(rep.totalMigrations).toBe(3);
         } finally {
           await migTargetPool.end();
         }

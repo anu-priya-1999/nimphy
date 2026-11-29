@@ -190,7 +190,7 @@ Here is inline code: \`[Inline Code Link](another-non-existent.md)\`
       const result = validateDocumentationStatusVocabulary(archDir);
       expect(result.valid).toBe(true);
       expect(result.errors).toEqual([]);
-      expect(result.adrCount).toBe(22);
+      expect(result.adrCount).toBe(26);
 
       // Verify each ADR status is in canonical vocabulary
       for (let i = 1; i <= 22; i++) {

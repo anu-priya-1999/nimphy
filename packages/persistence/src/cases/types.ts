@@ -100,6 +100,11 @@ export interface GetRevisionInput {
   readonly revisionNo: number;
 }
 
+export interface GetRevisionByIdInput {
+  readonly userId: UserId;
+  readonly revisionId: RevisionId;
+}
+
 export interface GetRevisionResult {
   readonly revision: CaseRevisionRecord;
   readonly evidenceItems: readonly EvidenceItemRecord[];
@@ -125,5 +130,6 @@ export interface CaseRepository {
   requestCaseDeletion(input: RequestCaseDeletionInput): Promise<{ requested: boolean }>;
   saveRevision(input: SaveRevisionInput): Promise<CaseRevisionRecord | null>;
   getRevision(input: GetRevisionInput): Promise<GetRevisionResult | null>;
+  getRevisionByIdForUser?(input: GetRevisionByIdInput): Promise<GetRevisionResult | null>;
   attachEvidence(input: AttachEvidenceInput): Promise<EvidenceItemRecord | null>;
 }

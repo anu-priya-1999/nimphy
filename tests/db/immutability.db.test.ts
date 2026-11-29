@@ -81,13 +81,13 @@ describe('Database Foundation — Immutability, Roles & Purge Tests', () => {
         [caseRes.rows[0].id],
       );
       const rpRes = await client.query(`
-        INSERT INTO rule_packs (pack_key, version, effective_from, content, content_hash, source_ref, source_retrieved_at, status)
-        VALUES ('rp_imm', '1.0.0', '2026-01-01', '{}', 'hash_rp_imm', 'KDP', '2026-01-01', 'draft') RETURNING id;
+        INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, content, content_hash, source_ref, source_retrieved_at, status)
+        VALUES ('rp_imm', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2026-01-01', '{}', 'hash_rp_imm', 'KDP', '2026-01-01', 'draft') RETURNING id;
       `);
       const runRes = await client.query(
         `
-        INSERT INTO calculation_runs (revision_id, rule_pack_id, engine_version, scenario_params, results, trace, results_hash)
-        VALUES ($1, $2, '1.0.0', '{}', '{"res": 1}', '[]', 'hash_run_imm') RETURNING id;
+        INSERT INTO calculation_runs (revision_id, rule_pack_id, engine_version, request_params_hash, scenario_params, results, trace, results_hash)
+        VALUES ($1, $2, '1.0.0', 'sha256:0000000000000000000000000000000000000000000000000000000000000002', '{}', '{"res": 1}', '[]', 'hash_run_imm') RETURNING id;
       `,
         [revRes.rows[0].id, rpRes.rows[0].id],
       );
@@ -149,8 +149,8 @@ describe('Database Foundation — Immutability, Roles & Purge Tests', () => {
     const client = await pool.connect();
     try {
       const rpRes = await client.query(`
-        INSERT INTO rule_packs (pack_key, version, effective_from, content, content_hash, source_ref, source_retrieved_at, status)
-        VALUES ('rp_lifecycle', '1.0.0', '2026-01-01', '{"tier": 1}', 'hash_orig', 'Source 1', '2026-01-01', 'draft')
+        INSERT INTO rule_packs (pack_key, version, marketplace, format, currency, effective_from, content, content_hash, source_ref, source_retrieved_at, status)
+        VALUES ('rp_lifecycle', '1.0.0', 'TEST_MARKETPLACE', 'ebook', 'USD', '2026-01-01', '{"tier": 1}', 'hash_orig', 'Source 1', '2026-01-01', 'draft')
         RETURNING id;
       `);
       const rpId = rpRes.rows[0].id;

@@ -8,10 +8,10 @@ This document is the living record of the system state, architecture decisions, 
 
 - **Architecture Package Version:** 0.4.0
 - **Current Phase:** Phase 2 (Persistence & Identity)
-- **Current Step:** STEP-012 (Case and Revision Use-Cases + API) — Formally accepted by repository owner on 2026-11-28
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28: Migration `002_idempotency_keys.sql` (`idempotency_keys` with least-privilege `nimphy_app` grants), `PgCaseRepository` (supporting `createPgCaseRepositoryForTransaction` for single-transaction execution), `PgIdempotencyRepository`, `withTransaction`, `purgePendingBusinessCase`, RFC 7807 `ERROR_CATALOG` (`ERR-AUTH-001`..`ERR-SYS-001`), single-transaction atomic `Idempotency-Key` middleware using `hashCanonicalJson`, strict TypeScript validators rejecting unknown fields (`ERR-VAL-001` / `ERR-VAL-002`), decoupled case/revision/evidence/deletion use-cases, and thin Next.js App Router handlers for `EP-001` through `EP-008` with two-phase case deletion (`pending_deletion` hide + `nimphy_purge_business_case`).
+- **Current Step:** STEP-013 (Calculation Use-Case + API) — Implementation Complete & Verified (2026-11-29; Awaiting Formal Owner Review)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29: Migration `003_calculations_and_rule_pack_publishing.sql` (`rule_packs` selection metadata, `calculation_runs.request_params_hash`, immutable `revision_rule_pack_selections`, `nimphy_publish_rule_pack`), bootstrap & audit of `nimphy_operator`, `nimphy_operator_login`, and `nimphy_rule_publisher`, privileged DBA finalization (`pnpm db:finalize-rule-publisher` via `DBA_DATABASE_URL`), `PgRulePackRepository`, `PgCalculationRepository`, canonical `request_params_hash` & `results_hash` (`ADR-023`–`ADR-026`), `EP-009` / `EP-010` / `EP-014` handlers & routes, trusted Rule Pack publisher (`pnpm rule-pack:publish`), and protected GitHub Actions workflows.
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-013 (Calculation Use-Case + API) — strictly unauthorized until explicit repository-owner review and written authorization.
+- **Next Proposed Step:** STEP-014 (Structured Logging and Audit Mapper Hardening) — strictly unauthorized until explicit repository-owner review and written authorization.
 
 ---
 
@@ -866,17 +866,34 @@ nimphy/
 
 ---
 
-## 17. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
+## 17. STEP-013 — Calculation Use-Case, API & Rule Pack Publishing (Implemented — Awaiting Formal Owner Review)
 
-**STEP-013: Calculation Use-Case + API (Proposed — Strictly Unauthorized)**
+1. **Migration 003 (`packages/persistence/migrations/003_calculations_and_rule_pack_publishing.sql`):**
+   - Fail-closed preflight check aborting if `public.rule_packs` or `public.calculation_runs` contains unbackfilled historical rows.
+   - Adds `marketplace`, `format`, `currency`, `rule_packs_selection_idx`, and hardened `nimphy_enforce_rule_pack_immutability` on `rule_packs`.
+   - Adds `calculation_runs.request_params_hash` and `UNIQUE (revision_id, engine_version, request_params_hash)` while preserving `UNIQUE (revision_id, rule_pack_id, engine_version, results_hash)`.
+   - Adds immutable `revision_rule_pack_selections` keyed by `revision_id` with `trg_revision_rule_pack_selections_immutability` (`nimphy.allow_purge = 'on'` required for purge).
+   - Creates `public.nimphy_publish_rule_pack(...)` (`SECURITY DEFINER`, `SET search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC`, no `EXECUTE` granted to `nimphy_operator` prior to DBA finalization).
+2. **Bootstrap & Privileged DBA Finalization (`ADR-026`):**
+   - `bootstrap.sql`, `bootstrap.ts`, `scripts/db-bootstrap.mjs`, and `tests/db/test-helper.ts` provision and audit `nimphy_operator`, `nimphy_operator_login` (`INHERIT FALSE, SET TRUE`), and `nimphy_rule_publisher` (zero members).
+   - `finalizeRulePublisherFunction`, `verifyRulePublisherFinalization`, and `scripts/db-finalize-rule-publisher.mjs` (`pnpm db:finalize-rule-publisher` using `DBA_DATABASE_URL`) transfer ownership to `nimphy_rule_publisher`, grant `EXECUTE` solely to `nimphy_operator`, and fail closed on any verification mismatch.
+3. **Calculation Use-Case, Canonical Hashing & API (`EP-009`, `EP-010`, `EP-014`):**
+   - `PgRulePackRepository` and `PgCalculationRepository` in `@nimphy/persistence`.
+   - `apps/web/lib/calculations/` and `apps/web/app/api/v1/` implement strict sensitivity driver validation, canonical decimal normalization, `request_params_hash`, `results_hash` (`ADR-023`, `ADR-025`), revision-level Rule Pack pinning with race-loser retry and `INSERT ... ON CONFLICT DO NOTHING RETURNING` audit atomicity (`ADR-024`), `EP-009`, `EP-010` (`?include=trace`), and `EP-014`.
+4. **Trusted Rule Pack Publisher & Protected Workflows:**
+   - `apps/web/lib/rules/publisher.ts` and `scripts/publish-rule-pack.mjs` (`pnpm rule-pack:publish` using `OPERATOR_DATABASE_URL`).
+   - `.github/workflows/publish-rule-pack.yml` (`rule-pack-publishing` environment) and `.github/workflows/db-finalize-rule-publisher.yml` (`database-admin-finalization` environment).
 
-- **Status:** Proposed next engineering step; strictly unauthorized until explicit repository-owner review and written approval per `AGENTS.md` §3.
-- **STEP-010 Reconciliation:** Formally accepted by repository owner on **2026-11-26**.
-- **STEP-011 Reconciliation:** Implementation complete and verified; awaiting formal owner review.
-- **STEP-012 Reconciliation:** Formally accepted by repository owner on **2026-11-28** (including targeted single-transaction idempotency hardening and API/PostgreSQL regression & boundary tests: 49/49 unit test files [728/728 tests], 9/9 PostgreSQL integration test files [98/98 tests], typecheck, lint, format, docs/boundary checks, and Next.js production build).
+---
+
+## 18. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
+
+**STEP-014: Structured Logging and Audit Mapper Hardening (Proposed — Strictly Unauthorized)**
+
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
   - **STEP-011 — Identity and Sessions** (Complete & Verified; Awaiting Formal Owner Review)
   - **STEP-012 — Case and Revision Use-Cases + API** (Accepted 2026-11-28)
-  - **STEP-013 — Calculation Use-Case + API** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-013 until explicitly authorized by the repository owner.
+  - **STEP-013 — Calculation Use-Case + API** (Complete & Verified; Awaiting Formal Owner Review)
+  - **STEP-014 — Structured Logging and Audit Mapper Hardening** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-014 until explicitly authorized by the repository owner.

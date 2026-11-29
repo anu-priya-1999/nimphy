@@ -20,6 +20,7 @@ import type {
   EvidenceKind,
   GetCaseInput,
   GetCaseResult,
+  GetRevisionByIdInput,
   GetRevisionInput,
   GetRevisionResult,
   ListCasesInput,
@@ -400,6 +401,35 @@ export class PgCaseRepository implements CaseRepository {
        WHERE c.id = $1 AND c.user_id = $2 AND c.status <> 'pending_deletion' AND r.revision_no = $3
        LIMIT 1`,
       [input.caseId, input.userId, input.revisionNo],
+    );
+
+    const revRow = revRes.rows[0];
+    if (!revRow) {
+      return null;
+    }
+
+    const evRes = await this.queryClient.query<EvidenceItemRow>(
+      `SELECT id, revision_id, field_path, provenance, kind, summary, source_ref, captured_at, created_at
+       FROM evidence_items
+       WHERE revision_id = $1
+       ORDER BY created_at ASC, id ASC`,
+      [revRow.id],
+    );
+
+    return {
+      revision: mapRevisionRow(revRow),
+      evidenceItems: evRes.rows.map(mapEvidenceRow),
+    };
+  }
+
+  async getRevisionByIdForUser(input: GetRevisionByIdInput): Promise<GetRevisionResult | null> {
+    const revRes = await this.queryClient.query<CaseRevisionRow>(
+      `SELECT r.id, r.case_id, r.revision_no, r.inputs, r.inputs_schema_version, r.inputs_hash, r.created_at
+       FROM case_revisions r
+       INNER JOIN business_cases c ON c.id = r.case_id
+       WHERE r.id = $1 AND c.user_id = $2 AND c.status <> 'pending_deletion'
+       LIMIT 1`,
+      [input.revisionId, input.userId],
     );
 
     const revRow = revRes.rows[0];

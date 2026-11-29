@@ -7,18 +7,23 @@
 --   - nimphy_migrator: NOLOGIN role that owns the public and nimphy_meta schemas and all domain objects.
 --   - nimphy_app: NOLOGIN application runtime role (SELECT, INSERT, UPDATE on approved tables).
 --   - nimphy_purge: NOLOGIN lifecycle purge role (EXECUTE on security-definer purge procedures).
+--   - nimphy_operator: NOLOGIN operator runtime role (EXECUTE on nimphy_publish_rule_pack after DBA finalization).
+--   - nimphy_rule_publisher: NOLOGIN dedicated function-owner role for nimphy_publish_rule_pack (no logins, no members).
 --
 -- Dedicated Login Principals (Authentication Model):
---   Production authentication utilizes three dedicated login principals with separate credentials:
+--   Production authentication utilizes four dedicated login principals with separate credentials:
 --     1. Migration runner login (e.g. nimphy_migrator_login)
 --     2. Application pool login (e.g. nimphy_app_login)
 --     3. Purge/lifecycle worker login (e.g. nimphy_purge_login)
+--     4. Operator publisher login (e.g. nimphy_operator_login)
 --
 -- Controlled Membership Contract:
 --   Logins are granted controlled membership with INHERIT FALSE, SET TRUE:
 --     GRANT nimphy_migrator TO nimphy_migrator_login WITH INHERIT FALSE, SET TRUE;
 --     GRANT nimphy_app TO nimphy_app_login WITH INHERIT FALSE, SET TRUE;
 --     GRANT nimphy_purge TO nimphy_purge_login WITH INHERIT FALSE, SET TRUE;
+--     GRANT nimphy_operator TO nimphy_operator_login WITH INHERIT FALSE, SET TRUE;
+--   nimphy_rule_publisher has ZERO members (no login or functional role may assume it).
 --   This ensures connections do not ambiently inherit functional permissions; services must explicitly
 --   execute `SET ROLE <role>` to activate privileges.
 --   Service logins and privilege roles possess NO administrative privileges (NOSUPERUSER, NOCREATEDB, NOCREATEROLE).
@@ -42,14 +47,16 @@ DECLARE
   m RECORD;
   policy text;
   insecure_attrs text[];
-  expected_roles text[] := ARRAY['nimphy_migrator', 'nimphy_app', 'nimphy_purge'];
+  expected_roles text[] := ARRAY['nimphy_migrator', 'nimphy_app', 'nimphy_purge', 'nimphy_operator', 'nimphy_rule_publisher'];
   migrator_logins text[] := ARRAY['nimphy_migrator_login']::text[];
   app_logins text[] := ARRAY['nimphy_app_login']::text[];
   purge_logins text[] := ARRAY['nimphy_purge_login']::text[];
-  allowed_logins text[] := ARRAY['nimphy_migrator_login', 'nimphy_app_login', 'nimphy_purge_login']::text[];
+  operator_logins text[] := ARRAY['nimphy_operator_login']::text[];
+  allowed_logins text[] := ARRAY['nimphy_migrator_login', 'nimphy_app_login', 'nimphy_purge_login', 'nimphy_operator_login']::text[];
   migrator_setting text;
   app_setting text;
   purge_setting text;
+  operator_setting text;
   role_item text;
   has_inherit_col boolean;
   has_set_col boolean;
@@ -70,7 +77,11 @@ BEGIN
   IF purge_setting IS NOT NULL THEN
     purge_logins := string_to_array(purge_setting, ',');
   END IF;
-  allowed_logins := migrator_logins || app_logins || purge_logins;
+  operator_setting := nullif(current_setting('nimphy.operator_logins', true), '');
+  IF operator_setting IS NOT NULL THEN
+    operator_logins := string_to_array(operator_setting, ',');
+  END IF;
+  allowed_logins := migrator_logins || app_logins || purge_logins || operator_logins;
 
   -- 0. Validate allow-lists: reject empty, duplicate, or overlapping configurations
   IF array_length(migrator_logins, 1) IS NULL OR array_length(migrator_logins, 1) = 0 THEN
@@ -81,6 +92,9 @@ BEGIN
   END IF;
   IF array_length(purge_logins, 1) IS NULL OR array_length(purge_logins, 1) = 0 THEN
     RAISE EXCEPTION 'Bootstrap failed: purge login allow-list cannot be empty';
+  END IF;
+  IF array_length(operator_logins, 1) IS NULL OR array_length(operator_logins, 1) = 0 THEN
+    RAISE EXCEPTION 'Bootstrap failed: operator login allow-list cannot be empty';
   END IF;
 
   FOR r IN
@@ -111,6 +125,15 @@ BEGIN
   END LOOP;
 
   FOR r IN
+    SELECT login_name, count(*) AS cnt
+    FROM unnest(operator_logins) AS login_name
+    GROUP BY login_name
+    HAVING count(*) > 1
+  LOOP
+    RAISE EXCEPTION 'Bootstrap failed: duplicate login principal "%" in operator login allow-list', r.login_name;
+  END LOOP;
+
+  FOR r IN
     SELECT login_name
     FROM (
       SELECT unnest(migrator_logins) AS login_name
@@ -121,9 +144,21 @@ BEGIN
       INTERSECT
       SELECT unnest(purge_logins) AS login_name
       UNION ALL
+      SELECT unnest(migrator_logins) AS login_name
+      INTERSECT
+      SELECT unnest(operator_logins) AS login_name
+      UNION ALL
       SELECT unnest(app_logins) AS login_name
       INTERSECT
       SELECT unnest(purge_logins) AS login_name
+      UNION ALL
+      SELECT unnest(app_logins) AS login_name
+      INTERSECT
+      SELECT unnest(operator_logins) AS login_name
+      UNION ALL
+      SELECT unnest(purge_logins) AS login_name
+      INTERSECT
+      SELECT unnest(operator_logins) AS login_name
     ) AS ov
   LOOP
     RAISE EXCEPTION 'Bootstrap failed: overlapping login principal "%" configured across multiple functional role allow-lists', r.login_name;
@@ -225,9 +260,10 @@ BEGIN
     IF NOT (
       (m.functional_role = 'nimphy_migrator' AND (m.member_name = ANY(migrator_logins) OR m.member_name = current_user)) OR
       (m.functional_role = 'nimphy_app' AND (m.member_name = ANY(app_logins) OR m.member_name = current_user)) OR
-      (m.functional_role = 'nimphy_purge' AND (m.member_name = ANY(purge_logins) OR m.member_name = current_user))
+      (m.functional_role = 'nimphy_purge' AND (m.member_name = ANY(purge_logins) OR m.member_name = current_user)) OR
+      (m.functional_role = 'nimphy_operator' AND (m.member_name = ANY(operator_logins) OR m.member_name = current_user))
     ) THEN
-      RAISE EXCEPTION 'Bootstrap failed: functional role "%" has unauthorized member principal "%" (only designated service logins or current administrative user may assume functional roles)',
+      RAISE EXCEPTION 'Bootstrap failed: functional role "%" has unauthorized member principal "%" (only designated service logins or current administrative user may assume functional roles; nimphy_rule_publisher must have zero members)',
         m.functional_role, m.member_name;
     END IF;
   END LOOP;
@@ -360,6 +396,43 @@ BEGIN
     END IF;
   END LOOP;
 
+  FOREACH role_item IN ARRAY operator_logins LOOP
+    pam_record := NULL;
+    IF has_inherit_col AND has_set_col THEN
+      EXECUTE '
+        SELECT pam.admin_option, pam.inherit_option, pam.set_option
+        FROM pg_auth_members pam
+        JOIN pg_roles f_role ON f_role.oid = pam.roleid
+        JOIN pg_roles mem ON mem.oid = pam.member
+        WHERE f_role.rolname = ''nimphy_operator'' AND mem.rolname = $1'
+      INTO pam_record
+      USING role_item;
+    ELSE
+      SELECT pam.admin_option, false AS inherit_option, true AS set_option
+      INTO pam_record
+      FROM pg_auth_members pam
+      JOIN pg_roles f_role ON f_role.oid = pam.roleid
+      JOIN pg_roles mem ON mem.oid = pam.member
+      WHERE f_role.rolname = 'nimphy_operator' AND mem.rolname = role_item;
+    END IF;
+
+    IF pam_record IS NULL THEN
+      RAISE EXCEPTION 'Bootstrap failed: designated service login "%" is missing required direct membership in functional role "nimphy_operator"', role_item;
+    END IF;
+
+    IF pam_record.admin_option THEN
+      RAISE EXCEPTION 'Bootstrap failed: membership of "%" in functional role "nimphy_operator" has admin_option = true (expected ADMIN FALSE)', role_item;
+    END IF;
+
+    IF has_inherit_col AND pam_record.inherit_option THEN
+      RAISE EXCEPTION 'Bootstrap failed: membership of "%" in functional role "nimphy_operator" has inherit_option = true (expected INHERIT FALSE)', role_item;
+    END IF;
+
+    IF has_set_col AND NOT pam_record.set_option THEN
+      RAISE EXCEPTION 'Bootstrap failed: membership of "%" in functional role "nimphy_operator" has set_option = false (expected SET TRUE)', role_item;
+    END IF;
+  END LOOP;
+
   -- 7. Audit service login principals' direct and transitive memberships (must only assume intended functional role)
   FOR m IN
     WITH RECURSIVE login_memberships AS (
@@ -412,6 +485,16 @@ BEGIN
       END IF;
     ELSIF m.login_name = ANY(purge_logins) THEN
       IF m.granted_role <> 'nimphy_purge' THEN
+        IF m.depth = 1 THEN
+          RAISE EXCEPTION 'Bootstrap failed: service login "%" has unexpected direct role membership: "%" (service logins must be members only of their designated functional role)',
+            m.login_name, m.granted_role;
+        ELSE
+          RAISE EXCEPTION 'Bootstrap failed: service login "%" has unexpected transitive role membership: "%" via path % (service logins must not acquire additional privileges)',
+            m.login_name, m.granted_role, array_to_string(m.path, ' -> ');
+        END IF;
+      END IF;
+    ELSIF m.login_name = ANY(operator_logins) THEN
+      IF m.granted_role <> 'nimphy_operator' THEN
         IF m.depth = 1 THEN
           RAISE EXCEPTION 'Bootstrap failed: service login "%" has unexpected direct role membership: "%" (service logins must be members only of their designated functional role)',
             m.login_name, m.granted_role;

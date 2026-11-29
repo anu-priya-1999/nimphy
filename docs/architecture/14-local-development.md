@@ -62,6 +62,8 @@ cp .env.example .env.local    # on Windows PowerShell: Copy-Item .env.example .e
 | Docs check | `pnpm docs:check` | Verified in STEP-002 |
 | DB bootstrap | `pnpm db:bootstrap` | Verified in STEP-010 (provisions roles and schema ownership on target PostgreSQL cluster) |
 | DB migrate | `pnpm db:migrate` | Verified in STEP-010 (applies forward-only migrations via Node pg runner) |
+| DB finalize rule publisher | `pnpm db:finalize-rule-publisher` | Added in STEP-013 (transfers `nimphy_publish_rule_pack` ownership to `nimphy_rule_publisher` via `DBA_DATABASE_URL`) |
+| Publish Rule Pack | `pnpm rule-pack:publish --file <path>` | Added in STEP-013 (validates & publishes Rule Pack via `OPERATOR_DATABASE_URL`) |
 | DB tests | `pnpm test:db` | Verified in STEP-010 (PostgreSQL integration tests against DATABASE_URL or local instance) |
 | Integration tests | `pnpm test:integration` | Planned / `[UNVERIFIED]` (scheduled for STEP-012+) |
 | E2E | `pnpm test:e2e` | Planned / `[UNVERIFIED]` (scheduled for STEP-028) |
@@ -89,6 +91,12 @@ pnpm test:db
 ```
 
 Database setup, migration runner, and integration test suite were verified in STEP-010 (ADR-015). Database seeding (`pnpm db:seed:dev`) is deferred; synthetic Rule Packs (`TEST_*`) are loaded from `fixtures/rules/` in tests without requiring production seeds. Real Rule Packs are published by an explicit operator command after sourcing (OQ-006).
+
+### Provisioning boundaries & database environments
+- **Persistent Nimphy development database:** Not yet provisioned (no persistent local development database has been manually provisioned).
+- **PostgreSQL integration-test database (`pnpm test:db`):** Managed by `scripts/run-db-tests.mjs` and `tests/db/test-helper.ts` (`vitest.db.config.ts`, sequential execution). When `DATABASE_URL` is unset, `run-db-tests.mjs` initializes and starts an ephemeral temporary PostgreSQL cluster on port `5433` in `os.tmpdir()` using local `initdb`/`pg_ctl`, then stops and deletes it afterward. When `DATABASE_URL` is set, it connects to that externally provisioned PostgreSQL instance. In both modes, `createIsolatedTestDb` creates an isolated temporary database (`nimphy_test_<prefix>_<timestamp>_<hex>`), bootstraps roles and ownership, runs migrations/tests, and drops the temporary database on teardown.
+- **Future fresh Nimphy database:** Must follow the documented bootstrap and migration sequence (`pnpm db:bootstrap` followed by `pnpm db:migrate`).
+- **Historical backfill preconditions:** Apply only when an existing populated database contains relevant records; never assume an existing database has zero rows without inspecting it, and do not run preflight queries against a nonexistent persistent database.
 
 ## 6. Webhook testing locally
 

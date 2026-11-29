@@ -14,6 +14,7 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
   const migratorUsername = 'nimphy_migrator_login';
   const appUsername = 'nimphy_app_login';
   const purgeUsername = 'nimphy_purge_login';
+  const operatorUsername = 'nimphy_operator_login';
 
   beforeAll(async () => {
     // 1. Administrative setup on default 'postgres' database
@@ -42,6 +43,12 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge') THEN
             CREATE ROLE nimphy_purge WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_operator') THEN
+            CREATE ROLE nimphy_operator WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+          END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_rule_publisher') THEN
+            CREATE ROLE nimphy_rule_publisher WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+          END IF;
         END $$;
       `);
 
@@ -58,6 +65,9 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${purgeUsername}') THEN
             CREATE ROLE "${purgeUsername}" WITH LOGIN PASSWORD 'purge_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${operatorUsername}') THEN
+            CREATE ROLE "${operatorUsername}" WITH LOGIN PASSWORD 'operator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+          END IF;
         END $$;
       `);
 
@@ -66,6 +76,7 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
         GRANT nimphy_migrator TO "${migratorUsername}" WITH INHERIT FALSE, SET TRUE;
         GRANT nimphy_app TO "${appUsername}" WITH INHERIT FALSE, SET TRUE;
         GRANT nimphy_purge TO "${purgeUsername}" WITH INHERIT FALSE, SET TRUE;
+        GRANT nimphy_operator TO "${operatorUsername}" WITH INHERIT FALSE, SET TRUE;
       `);
     } finally {
       adminClient.release();
@@ -89,14 +100,18 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
         ALTER ROLE nimphy_migrator WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
         ALTER ROLE nimphy_app WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
         ALTER ROLE nimphy_purge WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+        ALTER ROLE nimphy_operator WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+        ALTER ROLE nimphy_rule_publisher WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
 
         ALTER ROLE "${migratorUsername}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
         ALTER ROLE "${appUsername}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
         ALTER ROLE "${purgeUsername}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+        ALTER ROLE "${operatorUsername}" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
 
         GRANT nimphy_migrator TO "${migratorUsername}" WITH INHERIT FALSE, SET TRUE;
         GRANT nimphy_app TO "${appUsername}" WITH INHERIT FALSE, SET TRUE;
         GRANT nimphy_purge TO "${purgeUsername}" WITH INHERIT FALSE, SET TRUE;
+        GRANT nimphy_operator TO "${operatorUsername}" WITH INHERIT FALSE, SET TRUE;
       `);
     } finally {
       adminClient.release();

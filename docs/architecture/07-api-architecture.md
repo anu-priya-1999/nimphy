@@ -89,22 +89,136 @@ Response `201`:
   { "code": "WARN-MISSING-EVIDENCE", "fieldPath": "listPrice", "message": "No evidence attached." } ] }
 ```
 
-**EP-009 Run calculation** → `200` (same inputs return the same run):
-```json
+**EP-009 Run calculation**
+
+```http
+POST /api/v1/cases/7c1e…/revisions/3/runs
+Cookie: __session=…
+Content-Type: application/json
+
 {
-  "runId": "…",
-  "ruleRef": { "packKey": "…", "version": "1.0.0", "contentHash": "sha256:…" },
-  "engineVersion": "0.1.0",
-  "scenarios": {
-    "base": { "units": 400, "revenue": {"amountMinor": 0, "currency":"USD"}, "royalty": {"amountMinor": 0, "currency":"USD"}, "netContribution": {"amountMinor": 0, "currency":"USD"} }
-  },
-  "breakEven": { "reachable": true, "units": 0, "revenue": {"amountMinor": 0, "currency":"USD"} },
-  "sensitivity": [ { "driver": "listPrice", "perturbationPct": 10, "deltaNetContribution": {"amountMinor": 0, "currency":"USD"} } ],
-  "disclaimer": "Illustrative scenarios, not guaranteed outcomes.",
-  "missingEvidence": ["listPrice"]
+  "sensitivityDrivers": [
+    { "driver": "units", "perturbation": 100 },
+    { "driver": "listPriceMinor", "perturbation": 100 },
+    { "driver": "costVariancePercent", "perturbation": "10" }
+  ]
 }
 ```
-(Zero values are placeholders in this document, not outputs. In breakEven, revenue denotes gross retail sales revenue at the formula-defined whole-unit break-even threshold; for unreachable results, units and revenue are omitted.)
+
+- **Request validation (strict, unknown fields rejected with `422 ERR-VAL-001` / `ERR-VAL-002`):**
+  - Top-level body allows only `sensitivityDrivers` (no caller-supplied `asOf` override; no server-side perturbation defaults).
+  - `sensitivityDrivers` must be an array of **1 to 3 unique** driver configs (`units`, `listPriceMinor`, `costVariancePercent`); each item allows only `driver` and `perturbation`.
+  - `driver: "units"`: `perturbation` must be a strictly positive safe integer (`number`, `> 0`, absolute units).
+  - `driver: "listPriceMinor"`: `perturbation` must be a strictly positive safe integer (`number`, `> 0`, absolute minor currency units).
+  - `driver: "costVariancePercent"`: `perturbation` must be a strictly positive exact decimal string (`string`, length `1..50`, `/^\d+(\.\d+)?$/`, `> 0`, absolute percentage points).
+- **Revision & `asOf` invariants:**
+  - `asOf` is derived server-side from immutable `revision.createdAt`, normalized to UTC `YYYY-MM-DD`.
+  - Calculation-time equality check: `revision.inputs.listPrice.value.amountMinor === revision.inputs.scenarios.base.listPriceMinor`; mismatch fails closed with `422 ERR-VAL-001` / `ERR-VAL-002`.
+  - Missing Rule Pack ⇒ `422 ERR-CALC-001`; Rule Pack / engine bounds violation (including out-of-bounds perturbed sensitivity values) ⇒ `422 ERR-CALC-002`.
+- **Natural idempotency & audit atomicity:** Same `(revisionId, engineVersion, requestParamsHash)` returns HTTP `200` with the existing persisted `runId` and `resultsHash` (both newly created and replayed runs return `200`). Only the transaction that successfully inserts a new `calculation_runs` row (determined via `INSERT ... RETURNING`) writes `calculation.run_completed`; a transaction that loses a unique-key race rolls back/discards its stale result, fetches the winning persisted run, and returns it without writing another audit event. Failed calculations never commit a Rule Pack selection.
+
+Response `200` (stable API DTO mapped from `TEST_EBOOK_STANDARD` `1.0.0` golden fixtures; `trace` omitted):
+```json
+{
+  "runId": "019372a0-0000-7000-8000-000000000001",
+  "revisionId": "01937290-0000-7000-8000-000000000003",
+  "ruleRef": {
+    "id": "550e8400-e29b-41d4-a716-446655440001",
+    "packKey": "TEST_EBOOK_STANDARD",
+    "version": "1.0.0",
+    "contentHash": "sha256:bd44021f5ba36887d329b32f56455855ed1152b9a951e64e1f04dea4eaeeb627",
+    "marketplace": "TEST_MARKETPLACE",
+    "format": "ebook",
+    "currency": "USD"
+  },
+  "engineVersion": "0.1.0",
+  "asOf": "2026-11-28",
+  "resultsHash": "sha256:…",
+  "scenarios": {
+    "low": {
+      "scenarioName": "low",
+      "units": 100,
+      "listPrice": { "amountMinor": 299, "currency": "USD" },
+      "revenue": { "amountMinor": 29900, "currency": "USD" },
+      "grossRoyalty": { "amountMinor": 20900, "currency": "USD" },
+      "applicableCost": { "amountMinor": 1700, "currency": "USD" },
+      "netContribution": { "amountMinor": 19200, "currency": "USD" }
+    },
+    "base": {
+      "scenarioName": "base",
+      "units": 400,
+      "listPrice": { "amountMinor": 499, "currency": "USD" },
+      "revenue": { "amountMinor": 199600, "currency": "USD" },
+      "grossRoyalty": { "amountMinor": 139600, "currency": "USD" },
+      "applicableCost": { "amountMinor": 6000, "currency": "USD" },
+      "netContribution": { "amountMinor": 133600, "currency": "USD" }
+    },
+    "high": {
+      "scenarioName": "high",
+      "units": 1200,
+      "listPrice": { "amountMinor": 999, "currency": "USD" },
+      "revenue": { "amountMinor": 1198800, "currency": "USD" },
+      "grossRoyalty": { "amountMinor": 838800, "currency": "USD" },
+      "applicableCost": { "amountMinor": 14400, "currency": "USD" },
+      "netContribution": { "amountMinor": 824400, "currency": "USD" }
+    },
+    "ordering": {
+      "areInputsMonotonicallyOrdered": true,
+      "areTotalsMonotonicallyOrdered": true,
+      "netContributionOrderingSatisfied": true,
+      "revenueOrderingSatisfied": true
+    }
+  },
+  "breakEven": {
+    "reachable": true,
+    "units": 270,
+    "revenue": { "amountMinor": 134730, "currency": "USD" },
+    "fixedCost": { "amountMinor": 90000, "currency": "USD" },
+    "unitContributionMinor": 334
+  },
+  "sensitivity": {
+    "rankingMetric": "total_net_contribution",
+    "declaredDrivers": [
+      { "driver": "units", "perturbation": 100 },
+      { "driver": "listPriceMinor", "perturbation": 100 },
+      { "driver": "costVariancePercent", "perturbation": "10" }
+    ],
+    "rankedDrivers": [
+      {
+        "rank": 1,
+        "driver": "listPriceMinor",
+        "perturbation": 100,
+        "baselineValue": 499,
+        "lowerValue": 399,
+        "upperValue": 599,
+        "baselineNetContribution": { "amountMinor": 167000, "currency": "USD" },
+        "lowerNetContribution": { "amountMinor": 132000, "currency": "USD" },
+        "upperNetContribution": { "amountMinor": 202000, "currency": "USD" },
+        "deltaLower": { "amountMinor": -35000, "currency": "USD" },
+        "deltaUpper": { "amountMinor": 35000, "currency": "USD" },
+        "impactScore": { "amountMinor": 35000, "currency": "USD" }
+      }
+    ]
+  },
+  "missingEvidence": ["listPrice"],
+  "isIllustrative": true,
+  "disclaimer": "Illustrative scenarios for planning purposes only; not guaranteed financial outcomes.",
+  "createdAt": "2026-11-28T12:00:00.000Z"
+}
+```
+(Scenario values match `golden-scenario-cases.json` `golden_scen_ebook_low_per_unit`, `golden_scen_ebook_base_per_unit`, `golden_scen_ebook_high_per_unit` under `TEST_EBOOK_STANDARD` `1.0.0`; sensitivity entry illustrates `golden_sens_ebook_01_all_three` at 500-unit baseline from `golden-sensitivity-cases.json`. When `breakEven.reachable === false`, `unreachableReason` is `"ZERO_CONTRIBUTION" | "NEGATIVE_CONTRIBUTION"` and `units` and `revenue` are omitted.)
+
+**EP-010 Read calculation run**
+
+`GET /api/v1/runs/{runId}` (optional `?include=trace`; any unknown query parameter or unsupported `include` value ⇒ `422 ERR-VAL-001` / `ERR-VAL-002`).
+- Ownership-isolated: non-owned run or parent case in `pending_deletion` ⇒ `404 ERR-RES-001`.
+- Returns `200` with the immutable persisted Run DTO above. Without `?include=trace`, `trace` is omitted. With `?include=trace`, the response includes `trace: { scenarios: { low, base, high }, breakEven, sensitivity }` matching the engine's persisted `ScenarioCalculationTrace`, `BreakEvenCalculationTrace`, and `SensitivityCalculationTrace` structures.
+
+**EP-014 Read Rule Pack**
+
+`GET /api/v1/rule-packs/{packId}`
+- Authenticated active user (`requireApiUser`). Returns `200` for `published` or `retired` Rule Packs; `draft` or unknown `packId` returns `404 ERR-RES-001`.
+- Response `200` returns the immutable Rule Pack metadata and `content`: `{ id, packKey, version, status, marketplace, format, currency, effectiveFrom, effectiveTo, sourceRef, sourceRetrievedAt, content, contentHash, createdAt }`.
 
 **EP-016 Create order** → `201`:
 ```json

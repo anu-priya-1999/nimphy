@@ -1,0 +1,42 @@
+name: DBA Finalize Rule Pack Publisher
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-finalize-rule-publisher-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    name: Privileged DBA Finalization (ADR-026)
+    runs-on: ubuntu-latest
+    environment: database-admin-finalization
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.18.0
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Execute privileged post-Migration-003 finalization
+        env:
+          DBA_DATABASE_URL: ${{ secrets.DBA_DATABASE_URL }}
+        run: pnpm db:finalize-rule-publisher

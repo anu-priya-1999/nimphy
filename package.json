@@ -24,6 +24,8 @@
     "test:db": "node scripts/run-db-tests.mjs",
     "db:bootstrap": "node scripts/db-bootstrap.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",
+    "db:finalize-rule-publisher": "node scripts/db-finalize-rule-publisher.mjs",
+    "rule-pack:publish": "node scripts/publish-rule-pack.mjs",
     "test:differential": "vitest run tests/differential",
     "test:mutation:calc-engine": "stryker run stryker.calc-engine.config.mjs",
     "test:watch": "vitest"

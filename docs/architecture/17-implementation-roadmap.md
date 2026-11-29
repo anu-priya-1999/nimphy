@@ -60,18 +60,22 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 - **Acceptance:** invalid packs rejected; selection edge dates tested. **Tests:** unit. **Exit:** schema frozen v1 (ADR-006). **Docs:** 06, 18.
 
 ### STEP-005 Engine: per-unit economics
+- **Status:** Previously accepted by repository owner (see `docs/DESIGN.md`).
 - **Objective:** royalty/unit contribution under a rule pack, with trace.
 - **Scope:** pure functions, rounding policy implementation per pack.
 - **Depends:** 003–004. **Files:** `packages/calc-engine/**`, golden fixtures.
 - **Acceptance:** golden + boundary + rounding tests pass; independently derived expected values. **Tests:** doc 12 §3 (1–3,6). **Exit:** 100% branch coverage. **Docs:** DESIGN.md.
 
 ### STEP-006 Engine: scenarios and totals
+- **Status:** Previously accepted by repository owner (see `docs/DESIGN.md`).
 - **Scope:** low/base/high totals; scenario param validation; ordering properties. **Depends:** 005. **Tests:** golden + property. **Exit:** determinism test green. **Docs:** DESIGN.md.
 
 ### STEP-007 Engine: break-even
+- **Status:** Previously accepted by repository owner (see `docs/DESIGN.md`).
 - **Scope:** units/revenue, unreachable case, ceiling semantics. **Depends:** 006. **Tests:** exact-integer, zero/negative contribution boundaries. **Exit:** 100% branch. **Docs:** DESIGN.md.
 
 ### STEP-008 Engine: sensitivity
+- **Status:** Previously accepted by repository owner (see `docs/DESIGN.md`).
 - **Scope:** declared drivers, perturbation sizes recorded, ranking with deterministic tie-break. **Depends:** 006. **Tests:** analytic sign checks, tie cases. **Exit:** reproducible. **Docs:** DESIGN.md.
 
 ### STEP-009 Differential reference check
@@ -89,7 +93,8 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 - **Scope:** EP-001…EP-008, validation schemas, idempotency table + middleware, error contract; **case deletion (EP-005) in the two-phase shape** (phase 1 hide to `pending_deletion` with 404 everywhere, resumable purge of the content tables existing at this point; see Deletion implementation staging). **Depends:** 010–011. **Tests:** API contract + ownership matrix. **Exit:** ERR codes implemented as in doc 07. **Docs:** 07 reconciled with reality, DESIGN.md.
 
 ### STEP-013 Calculation use-case + API
-- **Scope:** EP-009, EP-010, EP-014; store run + trace + hashes; operator script to publish Rule Packs. **Depends:** 005–008, 012. **Tests:** run reproducibility; runs immutable. **Exit:** same inputs ⇒ same `results_hash`. **Docs:** DESIGN.md.
+- **Status:** Implementation complete and verified; awaiting formal owner review (see `docs/DESIGN.md`; `ADR-023`–`ADR-026` Accepted 2026-11-28).
+- **Scope:** EP-009, EP-010, EP-014; Migration 003 (`rule_packs` selection columns, `calculation_runs.request_params_hash`, immutable `revision_rule_pack_selections`); store run + trace + canonical `results_hash`; least-privilege operator Rule Pack publishing (`nimphy_operator`, `nimphy_rule_publisher`, `nimphy_publish_rule_pack`) with privileged post-Migration-003 ownership transfer and fail-closed verification (no `EXECUTE` for `nimphy_operator` before transfer). **Depends:** 005–008, 012. **Tests:** run reproducibility; natural idempotency and concurrency convergence; `listPrice` equality and strict `sensitivityDrivers` validation; runs and selections immutable; operator publishing least privilege and pre-transfer denial. **Exit:** same `(revisionId, engineVersion, requestParamsHash)` ⇒ HTTP 200 with identical `runId` and `results_hash`. **Docs:** 06, 07, 11, 18, DESIGN.md.
 
 ### STEP-014 Structured logging and audit mapper hardening
 - **Scope:** correlation ids, log scrubbing, allow-list audit mapper tests (the `audit_log` table itself ships in STEP-010). **Depends:** 010. **Tests:** no-secret-in-logs test. **Docs:** 11, 13.
