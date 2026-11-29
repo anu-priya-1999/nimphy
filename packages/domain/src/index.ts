@@ -118,3 +118,20 @@ export {
   isBookFormat,
   type MarketplaceKey,
 } from './types';
+
+// Pure Logging & Correlation Utilities
+export {
+  CORRELATION_ID_HEADER,
+  CORRELATION_ID_MAX_LENGTH,
+  CORRELATION_ID_REGEX,
+  isValidCorrelationId,
+  normalizeCorrelationId,
+  resolveCorrelationId,
+  REDACTED_VALUE,
+  type SafeErrorPayload,
+  containsSensitiveValue,
+  isSensitiveKey,
+  redactString,
+  redactValue,
+  serializeSafeError,
+} from './logging';

@@ -8,10 +8,10 @@ This document is the living record of the system state, architecture decisions, 
 
 - **Architecture Package Version:** 0.4.0
 - **Current Phase:** Phase 2 (Persistence & Identity)
-- **Current Step:** STEP-013 (Calculation Use-Case + API) — Implementation Complete & Verified (2026-11-29; Awaiting Formal Owner Review)
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29: Migration `003_calculations_and_rule_pack_publishing.sql` (`rule_packs` selection metadata, `calculation_runs.request_params_hash`, immutable `revision_rule_pack_selections`, `nimphy_publish_rule_pack`), bootstrap & audit of `nimphy_operator`, `nimphy_operator_login`, and `nimphy_rule_publisher`, privileged DBA finalization (`pnpm db:finalize-rule-publisher` via `DBA_DATABASE_URL`), `PgRulePackRepository`, `PgCalculationRepository`, canonical `request_params_hash` & `results_hash` (`ADR-023`–`ADR-026`), `EP-009` / `EP-010` / `EP-014` handlers & routes, trusted Rule Pack publisher (`pnpm rule-pack:publish`), and protected GitHub Actions workflows.
+- **Current Step:** STEP-014 (Structured Logging and Audit Mapper Hardening) — Accepted / Complete (Owner Acceptance: 2026-11-29)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29 (implemented and verified on 2026-11-29): pure correlation ID validation & centralized redaction in `@nimphy/domain`, one-line structured JSON logger & single-emission `withRequestLogging` instrumentation in `apps/web`, consolidated RFC 7807 error mapping (`errors.ts` / `guards.ts`), `sanitizeErrorMessage` delegation in `@nimphy/persistence`, fail-closed `validateAuditEvent` hardening (`Object.hasOwn`, strict top-level/identifier/number/PII-value checks), and `no-secret-in-logs` + audit DB regression suites.
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-014 (Structured Logging and Audit Mapper Hardening) — strictly unauthorized until explicit repository-owner review and written authorization.
+- **Next Proposed Step:** STEP-015 (AI Memo Synthesis Port & Guardrails) — strictly unauthorized until explicit repository-owner review and written authorization.
 
 ---
 
@@ -886,14 +886,29 @@ nimphy/
 
 ---
 
-## 18. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
+## 18. STEP-014 — Structured Logging and Audit Mapper Hardening (Accepted / Complete — 2026-11-29)
 
-**STEP-014: Structured Logging and Audit Mapper Hardening (Proposed — Strictly Unauthorized)**
+1. **Pure Domain Utilities (`packages/domain/src/logging/`):**
+   - `correlation.ts`: `CORRELATION_ID_HEADER`, `CORRELATION_ID_REGEX` (`^[A-Za-z0-9._-]{1,128}$`), `isValidCorrelationId`, `normalizeCorrelationId`, and `resolveCorrelationId` (zero I/O, zero `node:crypto`).
+   - `redact.ts`: centralized `isSensitiveKey`, `redactString`, `containsSensitiveValue`, `redactValue`, and stack-free `serializeSafeError` with circular-reference and non-mutation guarantees.
+2. **Audit Mapper & DB Sanitizer Hardening (`packages/persistence/src/`):**
+   - `db/pool.ts`: `sanitizeErrorMessage` delegates to `@nimphy/domain`'s `redactString` with fail-closed fallback (`'[REDACTED_ERROR]'`).
+   - `audit/audit-writer.ts`: `validateAuditEvent` hardened with `Object.hasOwn(AUDIT_ACTION_REGISTRY, event.action)`, non-object/null/array rejection, unknown top-level key rejection, identifier control-char/newline/length checks, `isValidCorrelationId` validation, non-finite number rejection, and fail-closed `containsSensitiveValue` PII/secret rejection (`AuditValidationError`).
+3. **Structured Logger, Request Lifecycle & Error Consolidation (`apps/web/lib/`):**
+   - `logging/logger.ts` & `logging/request-logger.ts`: one-line JSON logger writing to `process.stdout`/`process.stderr`, `resolveRequestCorrelationId`, `withRequestLogging`, and `executeAuthenticatedRequest` emitting exactly one completion record per request across `cases/handlers.ts`, `calculations/handlers.ts`, and `app/api/auth/csrf/route.ts`.
+   - `api/errors.ts` & `auth/guards.ts`: consolidated RFC 7807 problem response builders (`createProblemResponse`, `mapErrorToResponse`) with safe correlation ID normalization.
+
+---
+
+## 19. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
+
+**STEP-015: AI Memo Synthesis Port & Guardrails (Proposed — Strictly Unauthorized)**
 
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
   - **STEP-011 — Identity and Sessions** (Complete & Verified; Awaiting Formal Owner Review)
   - **STEP-012 — Case and Revision Use-Cases + API** (Accepted 2026-11-28)
   - **STEP-013 — Calculation Use-Case + API** (Complete & Verified; Awaiting Formal Owner Review)
-  - **STEP-014 — Structured Logging and Audit Mapper Hardening** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-014 until explicitly authorized by the repository owner.
+  - **STEP-014 — Structured Logging and Audit Mapper Hardening** (Accepted / Complete — 2026-11-29)
+  - **STEP-015 — AI Memo Synthesis Port & Guardrails** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-015 until explicitly authorized by the repository owner.

@@ -235,41 +235,178 @@ describe('Database Foundation — Audit Writer Tests', () => {
     }
   });
 
-  it('demonstrates that sensitive-looking values under allowed keys are accepted by schema, proving value sanitization is an application responsibility', async () => {
+  it('rejects prototype keys, unknown top-level properties, invalid types, non-finite numbers, control chars, and oversized values', () => {
+    // Prototype-chain keys
+    for (const protoAction of ['toString', 'constructor', '__proto__', 'valueOf']) {
+      expect(() =>
+        validateAuditEvent({
+          actorKind: 'system',
+          action: protoAction,
+        }),
+      ).toThrowError(AuditValidationError);
+    }
+
+    // Non-object, null, array inputs
+    expect(() =>
+      validateAuditEvent(null as unknown as Parameters<typeof validateAuditEvent>[0]),
+    ).toThrowError(AuditValidationError);
+    expect(() =>
+      validateAuditEvent([] as unknown as Parameters<typeof validateAuditEvent>[0]),
+    ).toThrowError(AuditValidationError);
+
+    // Unknown top-level property
+    expect(() =>
+      validateAuditEvent({
+        actorKind: 'system',
+        action: 'case.created',
+        // @ts-expect-error unknown top-level key
+        extraField: 'not-allowed',
+      }),
+    ).toThrowError(AuditValidationError);
+
+    // Non-finite numbers (NaN, Infinity, -Infinity)
+    for (const badNum of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(() =>
+        validateAuditEvent({
+          actorKind: 'system',
+          action: 'case.purged',
+          details: { case_id: 'case_1', duration_ms: badNum },
+        }),
+      ).toThrowError(AuditValidationError);
+    }
+
+    // Control characters and newlines in identifiers
+    expect(() =>
+      validateAuditEvent({
+        actorKind: 'user',
+        action: 'case.created',
+        actorUserId: 'user\n123',
+      }),
+    ).toThrowError(AuditValidationError);
+
+    expect(() =>
+      validateAuditEvent({
+        actorKind: 'user',
+        action: 'case.created',
+        entityId: 'case\r\n123',
+      }),
+    ).toThrowError(AuditValidationError);
+
+    expect(() =>
+      validateAuditEvent({
+        actorKind: 'user',
+        action: 'case.created',
+        correlationId: 'corr-1\r\nX-Injected: true',
+      }),
+    ).toThrowError(AuditValidationError);
+
+    // Oversized detail value (>2000 chars)
+    expect(() =>
+      validateAuditEvent({
+        actorKind: 'user',
+        action: 'auth.signed_out',
+        details: { reason: 'a'.repeat(2001) },
+      }),
+    ).toThrowError(AuditValidationError);
+  });
+
+  it('fails closed by rejecting sensitive or PII values embedded under allowed detail keys', async () => {
     const client = await pool.connect();
     try {
       await client.query('SET ROLE nimphy_app;');
 
-      // Detail keys are allow-listed ('reason' for 'auth.signed_out'), but value contains sensitive text
-      const sensitiveDetails = {
-        reason:
-          'User user@example.com signed out with token eyJhbGciOiJIUzI1Ni... and password SecretPass123! Prompt: system instructions',
-      };
+      const unsafeDetailsList = [
+        { reason: 'User user@example.com signed out' },
+        { reason: 'Bearer sentinel_bearer_token_123456' },
+        {
+          reason:
+            'JWT eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzEifQ.sentinel_sig_123',
+        },
+        { reason: 'DB postgresql://admin:sentinel_pwd@db.internal:5432/nimphy' },
+        { reason: 'password=sentinel_pass_123' },
+      ];
 
-      // Both TypeScript writer and DB function allow this because allow-list checks keys and scalar bounds, not free-text value semantics
-      const record = await writeAuditEvent(client, {
-        actorKind: 'user',
-        action: 'auth.signed_out',
-        details: sensitiveDetails,
-      });
-
-      expect(record.id).toBeDefined();
-      expect(record.details).toEqual(sensitiveDetails);
-
-      // Verify that prohibited KEYS (like 'password' or 'token') are strictly rejected
-      expect(() =>
-        validateAuditEvent({
-          actorKind: 'user',
-          action: 'auth.signed_out',
-          details: {
-            // @ts-expect-error prohibited key
-            password: 'SecretPass123!',
-          },
-        }),
-      ).toThrowError(AuditValidationError);
+      for (const unsafeDetails of unsafeDetailsList) {
+        await expect(
+          writeAuditEvent(client, {
+            actorKind: 'user',
+            action: 'auth.signed_out',
+            details: unsafeDetails,
+          }),
+        ).rejects.toThrowError(AuditValidationError);
+      }
     } finally {
       await client.query('RESET ROLE;');
       client.release();
+    }
+  });
+
+  it('preserves all valid STEP-010 through STEP-013 audit event contracts', () => {
+    const validEvents: Array<Parameters<typeof validateAuditEvent>[0]> = [
+      {
+        actorUserId: '00000000-0000-0000-0000-000000000001',
+        actorKind: 'user',
+        action: 'case.created',
+        entityType: 'business_case',
+        entityId: 'case_1',
+        correlationId: 'corr-step-012',
+        details: { case_id: 'case_1', template_id: 'kdp_standard' },
+      },
+      {
+        actorUserId: '00000000-0000-0000-0000-000000000001',
+        actorKind: 'user',
+        action: 'revision.saved',
+        entityType: 'case_revision',
+        entityId: 'rev_1',
+        correlationId: 'corr-step-012',
+        details: { case_id: 'case_1', revision_no: 1, inputs_hash: 'sha256:abc123' },
+      },
+      {
+        actorUserId: '00000000-0000-0000-0000-000000000001',
+        actorKind: 'user',
+        action: 'calculation.run_completed',
+        entityType: 'calculation_run',
+        entityId: 'run_1',
+        correlationId: 'corr-step-013',
+        details: {
+          revision_id: 'rev_1',
+          rule_pack_id: 'pack_1',
+          engine_version: '0.1.0',
+          results_hash: 'sha256:def456',
+        },
+      },
+      {
+        actorKind: 'operator',
+        action: 'rule_pack.published',
+        entityType: 'rule_pack',
+        entityId: 'pack_1',
+        correlationId: 'corr-step-013',
+        details: { pack_key: 'TEST_EBOOK_STANDARD', version: '1.0.0', content_hash: 'sha256:789' },
+      },
+      {
+        actorKind: 'user',
+        action: 'auth.signed_in',
+        entityType: 'user',
+        entityId: 'user_1',
+        details: { ip_hash: 'sha256:ip123', user_agent: 'Mozilla/5.0' },
+      },
+      {
+        actorKind: 'user',
+        action: 'export.downloaded',
+        entityType: 'business_case',
+        entityId: 'case_1',
+        details: { case_id: 'case_1', format: 'pdf', content_hash: 'sha256:exp123' },
+      },
+      {
+        actorKind: 'operator',
+        action: 'admin.action',
+        entityType: 'system',
+        details: { action_type: 'kill_switch', target_id: 'checkout', reason_code: 'MAINT_01' },
+      },
+    ];
+
+    for (const evt of validEvents) {
+      expect(() => validateAuditEvent(evt)).not.toThrow();
     }
   });
 });

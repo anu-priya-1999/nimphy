@@ -1,3 +1,4 @@
+import { containsSensitiveValue, isSensitiveKey, isValidCorrelationId } from '@nimphy/domain';
 import type { SqlQueryClient } from '../db/types';
 import {
   AUDIT_ACTION_REGISTRY,
@@ -24,6 +25,16 @@ const ALLOWED_ENTITY_TYPES: ReadonlySet<AuditEntityType> = new Set([
   'system',
 ]);
 
+const ALLOWED_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
+  'actorUserId',
+  'actorKind',
+  'action',
+  'entityType',
+  'entityId',
+  'correlationId',
+  'details',
+]);
+
 const PROHIBITED_DETAIL_KEY_PATTERNS = [
   /email/i,
   /name/i,
@@ -39,6 +50,10 @@ const PROHIBITED_DETAIL_KEY_PATTERNS = [
   /body/i,
 ];
 
+const CONTROL_CHAR_REGEX = /[\u0000-\u001f\u007f]/;
+const MAX_IDENTIFIER_LENGTH = 200;
+const MAX_DETAIL_STRING_LENGTH = 2000;
+
 export class AuditValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -46,37 +61,76 @@ export class AuditValidationError extends Error {
   }
 }
 
+function validateIdentifier(value: unknown, fieldName: string): void {
+  if (value == null) {
+    return;
+  }
+  if (typeof value !== 'string') {
+    throw new AuditValidationError(`${fieldName} must be a string when provided.`);
+  }
+  if (value.length === 0) {
+    throw new AuditValidationError(`${fieldName} must not be empty when provided.`);
+  }
+  if (value.length > MAX_IDENTIFIER_LENGTH) {
+    throw new AuditValidationError(
+      `${fieldName} exceeds maximum length of ${MAX_IDENTIFIER_LENGTH} characters.`,
+    );
+  }
+  if (CONTROL_CHAR_REGEX.test(value)) {
+    throw new AuditValidationError(`${fieldName} must not contain control characters or newlines.`);
+  }
+}
+
 export function validateAuditEvent(event: AuditEventInput): void {
-  // 1. Validate actorKind
-  if (!ALLOWED_ACTOR_KINDS.has(event.actorKind)) {
+  // 1. Reject non-object, null, and array event inputs
+  if (typeof event !== 'object' || event === null || Array.isArray(event)) {
+    throw new AuditValidationError('Audit event must be a non-null, non-array object.');
+  }
+
+  // 2. Reject unknown top-level event properties
+  for (const key of Object.keys(event)) {
+    if (!ALLOWED_TOP_LEVEL_KEYS.has(key)) {
+      throw new AuditValidationError(`Unknown top-level audit event property "${key}".`);
+    }
+  }
+
+  // 3. Validate actorKind
+  if (typeof event.actorKind !== 'string' || !ALLOWED_ACTOR_KINDS.has(event.actorKind)) {
     throw new AuditValidationError(
-      `Invalid actor_kind "${event.actorKind}". Must be one of: ${Array.from(ALLOWED_ACTOR_KINDS).join(', ')}`,
+      `Invalid actor_kind "${String(event.actorKind)}". Must be one of: ${Array.from(ALLOWED_ACTOR_KINDS).join(', ')}`,
     );
   }
 
-  // 2. Validate action code against allow-list registry
-  if (!(event.action in AUDIT_ACTION_REGISTRY)) {
+  // 4. Validate action code against own properties of allow-list registry (no prototype lookup)
+  if (typeof event.action !== 'string' || !Object.hasOwn(AUDIT_ACTION_REGISTRY, event.action)) {
     throw new AuditValidationError(
-      `Unknown audit action code "${event.action}". Action is not registered in the audit allow-list.`,
+      `Unknown audit action code "${String(event.action)}". Action is not registered in the audit allow-list.`,
     );
   }
 
-  // 3. Validate entityType if provided
-  if (event.entityType != null && !ALLOWED_ENTITY_TYPES.has(event.entityType)) {
+  // 5. Validate entityType if provided
+  if (
+    event.entityType != null &&
+    (typeof event.entityType !== 'string' || !ALLOWED_ENTITY_TYPES.has(event.entityType))
+  ) {
     throw new AuditValidationError(
-      `Invalid entity_type "${event.entityType}". Must be one of: ${Array.from(ALLOWED_ENTITY_TYPES).join(', ')}`,
+      `Invalid entity_type "${String(event.entityType)}". Must be one of: ${Array.from(ALLOWED_ENTITY_TYPES).join(', ')}`,
     );
   }
 
-  // 4. Validate string identifier length limits
-  if (event.entityId != null && event.entityId.length > 200) {
-    throw new AuditValidationError('entity_id exceeds maximum length of 200 characters.');
-  }
-  if (event.correlationId != null && event.correlationId.length > 200) {
-    throw new AuditValidationError('correlation_id exceeds maximum length of 200 characters.');
+  // 6. Validate identifiers (type, length limits, no control characters/newlines)
+  validateIdentifier(event.actorUserId, 'actor_user_id');
+  validateIdentifier(event.entityId, 'entity_id');
+
+  if (event.correlationId != null) {
+    if (typeof event.correlationId !== 'string' || !isValidCorrelationId(event.correlationId)) {
+      throw new AuditValidationError(
+        'correlation_id must conform to ^[A-Za-z0-9._-]{1,128}$ without control characters.',
+      );
+    }
   }
 
-  // 5. Validate details against per-action allow-list
+  // 7. Validate details against per-action allow-list
   if (event.details != null) {
     if (typeof event.details !== 'object' || Array.isArray(event.details)) {
       throw new AuditValidationError('Audit details must be a non-array JSON object.');
@@ -94,12 +148,13 @@ export function validateAuditEvent(event: AuditEventInput): void {
       }
 
       // Check for sensitive / PII key patterns
-      for (const pattern of PROHIBITED_DETAIL_KEY_PATTERNS) {
-        if (pattern.test(key)) {
-          throw new AuditValidationError(
-            `Prohibited detail key "${key}" detected. Audit log must never contain PII or secret fields.`,
-          );
-        }
+      if (
+        isSensitiveKey(key) ||
+        PROHIBITED_DETAIL_KEY_PATTERNS.some((pattern) => pattern.test(key))
+      ) {
+        throw new AuditValidationError(
+          `Prohibited detail key "${key}" detected. Audit log must never contain PII or secret fields.`,
+        );
       }
 
       // Values must be primitive or null (no nested objects or arrays)
@@ -114,11 +169,23 @@ export function validateAuditEvent(event: AuditEventInput): void {
         );
       }
 
-      // Validate string length on detail values
-      if (typeof value === 'string' && value.length > 2000) {
-        throw new AuditValidationError(
-          `Audit detail value for key "${key}" exceeds maximum length of 2000 characters.`,
-        );
+      // Reject NaN, Infinity, and -Infinity
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw new AuditValidationError(`Invalid non-finite number for detail key "${key}".`);
+      }
+
+      // Validate string length and fail closed on embedded sensitive/PII values
+      if (typeof value === 'string') {
+        if (value.length > MAX_DETAIL_STRING_LENGTH) {
+          throw new AuditValidationError(
+            `Audit detail value for key "${key}" exceeds maximum length of ${MAX_DETAIL_STRING_LENGTH} characters.`,
+          );
+        }
+        if (containsSensitiveValue(value)) {
+          throw new AuditValidationError(
+            `Sensitive or PII value detected under detail key "${key}". Audit log rejects unsafe values.`,
+          );
+        }
       }
     }
   }

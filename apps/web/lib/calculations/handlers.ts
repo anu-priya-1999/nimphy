@@ -8,11 +8,12 @@ import {
   type RulePackRepository,
 } from '@nimphy/persistence';
 import { NextResponse } from 'next/server';
-import { mapErrorToResponse } from '../api/errors';
 import { parseJsonObjectBody } from '../api/request';
-import { requireApiUser, type ApiGuardOptions, type ApiGuardResult } from '../auth/guards';
+import type { ApiGuardOptions, ApiGuardResult } from '../auth/guards';
 import { parseCaseIdParam, parseRevisionNoParam } from '../cases/validation';
 import { getServerDatabasePool } from '../db/server-db';
+import type { AppLogger } from '../logging/logger';
+import { executeAuthenticatedRequest } from '../logging/request-logger';
 import { getCalculationRunUseCase, getRulePackUseCase, runCalculationUseCase } from './use-cases';
 import {
   parseRulePackIdParam,
@@ -23,6 +24,7 @@ import {
 
 export interface CalculationRouteDeps {
   readonly requireUser?: (request: Request, options?: ApiGuardOptions) => Promise<ApiGuardResult>;
+  readonly logger?: AppLogger;
   readonly getCaseRepo?: () => CaseRepository;
   readonly getRulePackRepo?: () => RulePackRepository;
   readonly getCalcRepo?: () => CalculationRepository;
@@ -74,38 +76,35 @@ export async function handleRunCalculation(
   context: { readonly caseId: string; readonly revisionNo: string },
   deps?: CalculationRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]/revisions/[n]/runs',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(context.caseId);
+      const revisionNo = parseRevisionNoParam(context.revisionNo);
+      const rawBody = await parseJsonObjectBody(request);
+      const validated = validateRunCalculationBody(rawBody);
 
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(context.caseId);
-    const revisionNo = parseRevisionNoParam(context.revisionNo);
-    const rawBody = await parseJsonObjectBody(request);
-    const validated = validateRunCalculationBody(rawBody);
+      const dto = await runCalculationUseCase(
+        {
+          caseRepo: resolveCaseRepo(deps),
+          rulePackRepo: resolveRulePackRepo(deps),
+          calcRepo: resolveCalcRepo(deps),
+          runInTransaction: resolveRunInTransaction(deps),
+        },
+        {
+          userId: user.id,
+          caseId,
+          revisionNo,
+          validated,
+          correlationId,
+        },
+      );
 
-    const dto = await runCalculationUseCase(
-      {
-        caseRepo: resolveCaseRepo(deps),
-        rulePackRepo: resolveRulePackRepo(deps),
-        calcRepo: resolveCalcRepo(deps),
-        runInTransaction: resolveRunInTransaction(deps),
-      },
-      {
-        userId: user.id,
-        caseId,
-        revisionNo,
-        validated,
-        correlationId,
-      },
-    );
-
-    return jsonWithCorrelation(dto, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(dto, 200, correlationId);
+    },
+  );
 }
 
 /**
@@ -116,33 +115,30 @@ export async function handleGetCalculationRun(
   context: { readonly runId: string },
   deps?: CalculationRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/runs/[runId]',
+    deps,
+    async ({ user, correlationId }) => {
+      const runId = parseRunIdParam(context.runId);
+      const url = new URL(request.url);
+      const query = validateGetRunQuery(url.searchParams);
 
-  const { user, correlationId } = authResult;
-  try {
-    const runId = parseRunIdParam(context.runId);
-    const url = new URL(request.url);
-    const query = validateGetRunQuery(url.searchParams);
+      const dto = await getCalculationRunUseCase(
+        {
+          calcRepo: resolveCalcRepo(deps),
+          caseRepo: resolveCaseRepo(deps),
+        },
+        {
+          userId: user.id,
+          runId,
+          includeTrace: query.includeTrace,
+        },
+      );
 
-    const dto = await getCalculationRunUseCase(
-      {
-        calcRepo: resolveCalcRepo(deps),
-        caseRepo: resolveCaseRepo(deps),
-      },
-      {
-        userId: user.id,
-        runId,
-        includeTrace: query.includeTrace,
-      },
-    );
-
-    return jsonWithCorrelation(dto, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(dto, 200, correlationId);
+    },
+  );
 }
 
 /**
@@ -153,23 +149,20 @@ export async function handleGetRulePack(
   context: { readonly packId: string },
   deps?: CalculationRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/rule-packs/[packId]',
+    deps,
+    async ({ correlationId }) => {
+      const packId = parseRulePackIdParam(context.packId);
+      const dto = await getRulePackUseCase(
+        {
+          rulePackRepo: resolveRulePackRepo(deps),
+        },
+        { packId },
+      );
 
-  const { correlationId } = authResult;
-  try {
-    const packId = parseRulePackIdParam(context.packId);
-    const dto = await getRulePackUseCase(
-      {
-        rulePackRepo: resolveRulePackRepo(deps),
-      },
-      { packId },
-    );
-
-    return jsonWithCorrelation(dto, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(dto, 200, correlationId);
+    },
+  );
 }

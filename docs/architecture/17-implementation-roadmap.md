@@ -97,6 +97,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 - **Scope:** EP-009, EP-010, EP-014; Migration 003 (`rule_packs` selection columns, `calculation_runs.request_params_hash`, immutable `revision_rule_pack_selections`); store run + trace + canonical `results_hash`; least-privilege operator Rule Pack publishing (`nimphy_operator`, `nimphy_rule_publisher`, `nimphy_publish_rule_pack`) with privileged post-Migration-003 ownership transfer and fail-closed verification (no `EXECUTE` for `nimphy_operator` before transfer). **Depends:** 005–008, 012. **Tests:** run reproducibility; natural idempotency and concurrency convergence; `listPrice` equality and strict `sensitivityDrivers` validation; runs and selections immutable; operator publishing least privilege and pre-transfer denial. **Exit:** same `(revisionId, engineVersion, requestParamsHash)` ⇒ HTTP 200 with identical `runId` and `results_hash`. **Docs:** 06, 07, 11, 18, DESIGN.md.
 
 ### STEP-014 Structured logging and audit mapper hardening
+- **Status:** Accepted / Complete — Formally accepted by repository owner on 2026-11-29 (see `docs/DESIGN.md`).
 - **Scope:** correlation ids, log scrubbing, allow-list audit mapper tests (the `audit_log` table itself ships in STEP-010). **Depends:** 010. **Tests:** no-secret-in-logs test. **Docs:** 11, 13.
 
 ### STEP-015 UI shell and design tokens

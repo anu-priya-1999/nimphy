@@ -264,5 +264,21 @@ describe('Database Foundation — Migration Runner Tests', () => {
     );
 
     expect(sanitizeErrorMessage('{"password": 12345}')).toBe('{"password": [REDACTED]}');
+
+    // 6. Bearer tokens, JWTs, API keys, and safe non-sensitive database errors
+    expect(sanitizeErrorMessage('Auth failed: Bearer tok_super_secret_12345')).toBe(
+      'Auth failed: Bearer [REDACTED]',
+    );
+    expect(
+      sanitizeErrorMessage(
+        'Invalid token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.sig_xyz_99',
+      ),
+    ).toBe('Invalid token [REDACTED]');
+    expect(sanitizeErrorMessage('Key rejected: sk-proj-abcdef1234567890')).toBe(
+      'Key rejected: [REDACTED]',
+    );
+    expect(sanitizeErrorMessage('relation "business_cases" does not exist')).toBe(
+      'relation "business_cases" does not exist',
+    );
   });
 });

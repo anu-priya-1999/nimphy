@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { resolveCorrelationId } from '@nimphy/domain';
 import { NextResponse } from 'next/server';
 import {
   ForbiddenResourceError,
@@ -78,13 +79,14 @@ export class ApiProblemError extends Error {
 
 export function createProblemResponse(
   code: ApiErrorCode,
-  correlationId: string = crypto.randomUUID(),
+  correlationId?: string,
   options?: {
     readonly status?: number;
     readonly title?: string;
     readonly errors?: readonly FieldValidationIssue[];
   },
 ): NextResponse<ApiProblemBody> {
+  const safeCorrelationId = resolveCorrelationId(correlationId, () => crypto.randomUUID());
   const spec = ERROR_CATALOG[code];
   const status = options?.status ?? spec.status;
   const title = options?.title ?? spec.title;
@@ -94,24 +96,25 @@ export function createProblemResponse(
     code,
     title,
     status,
-    correlationId,
+    correlationId: safeCorrelationId,
     ...(options?.errors && options.errors.length > 0 ? { errors: options.errors } : {}),
   };
 
   return NextResponse.json(body, {
     status,
     headers: {
-      'x-correlation-id': correlationId,
+      'x-correlation-id': safeCorrelationId,
     },
   });
 }
 
 export function mapErrorToResponse(
   error: unknown,
-  correlationId: string = crypto.randomUUID(),
+  correlationId?: string,
 ): NextResponse<ApiProblemBody> {
+  const safeCorrelationId = resolveCorrelationId(correlationId, () => crypto.randomUUID());
   if (error instanceof ApiProblemError) {
-    return createProblemResponse(error.code, correlationId, {
+    return createProblemResponse(error.code, safeCorrelationId, {
       status: error.status,
       title: error.title,
       errors: error.errors,
@@ -119,26 +122,26 @@ export function mapErrorToResponse(
   }
 
   if (error instanceof UnauthenticatedError || error instanceof InactiveAccountError) {
-    return createProblemResponse('ERR-AUTH-001', correlationId);
+    return createProblemResponse('ERR-AUTH-001', safeCorrelationId);
   }
 
   if (error instanceof CsrfValidationError) {
-    return createProblemResponse(error.code, correlationId, {
+    return createProblemResponse(error.code, safeCorrelationId, {
       status: error.status,
       title: error.code === 'ERR-AUTH-002' ? 'CSRF or origin check failed' : 'Unexpected error',
     });
   }
 
   if (error instanceof ForbiddenResourceError) {
-    return createProblemResponse('ERR-RES-001', correlationId);
+    return createProblemResponse('ERR-RES-001', safeCorrelationId);
   }
 
   if (error instanceof IdentityInfrastructureError) {
-    return createProblemResponse('ERR-SYS-001', correlationId, {
+    return createProblemResponse('ERR-SYS-001', safeCorrelationId, {
       status: 503,
       title: 'Authentication service unavailable',
     });
   }
 
-  return createProblemResponse('ERR-SYS-001', correlationId);
+  return createProblemResponse('ERR-SYS-001', safeCorrelationId);
 }

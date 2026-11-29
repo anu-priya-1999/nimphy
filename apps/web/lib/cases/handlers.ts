@@ -7,11 +7,12 @@ import {
   type IdempotencyRepository,
 } from '@nimphy/persistence';
 import { NextResponse } from 'next/server';
-import { mapErrorToResponse } from '../api/errors';
 import { extractIdempotencyKey, withIdempotency } from '../api/idempotency';
 import { parseJsonObjectBody } from '../api/request';
-import { requireApiUser, type ApiGuardOptions, type ApiGuardResult } from '../auth/guards';
+import type { ApiGuardOptions, ApiGuardResult } from '../auth/guards';
 import { getServerDatabasePool } from '../db/server-db';
+import type { AppLogger } from '../logging/logger';
+import { executeAuthenticatedRequest } from '../logging/request-logger';
 import {
   attachEvidenceUseCase,
   createCaseUseCase,
@@ -35,6 +36,7 @@ import {
 
 export interface CaseRouteDeps {
   readonly requireUser?: (request: Request, options?: ApiGuardOptions) => Promise<ApiGuardResult>;
+  readonly logger?: AppLogger;
   readonly getCaseRepo?: () => CaseRepository;
   readonly getIdempotencyRepo?: () => IdempotencyRepository;
   readonly runInIdempotentTransaction?: <R>(
@@ -79,41 +81,38 @@ export async function handleCreateCase(
   request: Request,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases',
+    deps,
+    async ({ user, correlationId }) => {
+      const idempotencyKey = extractIdempotencyKey(request, false);
+      const rawBody = await parseJsonObjectBody(request);
+      const input = validateCreateCaseBody(rawBody);
 
-  const { user, correlationId } = authResult;
-  try {
-    const idempotencyKey = extractIdempotencyKey(request, false);
-    const rawBody = await parseJsonObjectBody(request);
-    const input = validateCreateCaseBody(rawBody);
+      const execute = async (caseRepo: CaseRepository) => {
+        const created = await createCaseUseCase(
+          { caseRepo },
+          { userId: user.id, title: input.title, correlationId },
+        );
+        return { status: 201, body: created };
+      };
 
-    const execute = async (caseRepo: CaseRepository) => {
-      const created = await createCaseUseCase(
-        { caseRepo },
-        { userId: user.id, title: input.title, correlationId },
+      const result = await withIdempotency(
+        {
+          userId: user.id,
+          endpoint: 'POST /api/v1/cases',
+          key: idempotencyKey,
+          requestPayload: rawBody,
+          runInTransaction: (fn) => runIdempotentTx(deps, fn),
+          runDirect: () => execute(resolveCaseRepo(deps)),
+        },
+        execute,
       );
-      return { status: 201, body: created };
-    };
 
-    const result = await withIdempotency(
-      {
-        userId: user.id,
-        endpoint: 'POST /api/v1/cases',
-        key: idempotencyKey,
-        requestPayload: rawBody,
-        runInTransaction: (fn) => runIdempotentTx(deps, fn),
-        runDirect: () => execute(resolveCaseRepo(deps)),
-      },
-      execute,
-    );
-
-    return jsonWithCorrelation(result.body, result.status, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(result.body, result.status, correlationId);
+    },
+  );
 }
 
 /**
@@ -123,31 +122,28 @@ export async function handleListCases(
   request: Request,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases',
+    deps,
+    async ({ user, correlationId }) => {
+      const url = new URL(request.url);
+      const query = validateListCasesQuery(url.searchParams);
+      const caseRepo = resolveCaseRepo(deps);
 
-  const { user, correlationId } = authResult;
-  try {
-    const url = new URL(request.url);
-    const query = validateListCasesQuery(url.searchParams);
-    const caseRepo = resolveCaseRepo(deps);
+      const page = await listCasesUseCase(
+        { caseRepo },
+        {
+          userId: user.id,
+          limit: query.limit,
+          cursor: query.cursor,
+          status: query.status,
+        },
+      );
 
-    const page = await listCasesUseCase(
-      { caseRepo },
-      {
-        userId: user.id,
-        limit: query.limit,
-        cursor: query.cursor,
-        status: query.status,
-      },
-    );
-
-    return jsonWithCorrelation(page, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(page, 200, correlationId);
+    },
+  );
 }
 
 /**
@@ -158,20 +154,17 @@ export async function handleGetCase(
   rawCaseId: string,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
-
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(rawCaseId);
-    const caseRepo = resolveCaseRepo(deps);
-    const found = await getCaseUseCase({ caseRepo }, { userId: user.id, caseId });
-    return jsonWithCorrelation(found, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(rawCaseId);
+      const caseRepo = resolveCaseRepo(deps);
+      const found = await getCaseUseCase({ caseRepo }, { userId: user.id, caseId });
+      return jsonWithCorrelation(found, 200, correlationId);
+    },
+  );
 }
 
 /**
@@ -182,32 +175,29 @@ export async function handleUpdateCase(
   rawCaseId: string,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(rawCaseId);
+      const rawBody = await parseJsonObjectBody(request);
+      const input = validateUpdateCaseBody(rawBody);
+      const caseRepo = resolveCaseRepo(deps);
 
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(rawCaseId);
-    const rawBody = await parseJsonObjectBody(request);
-    const input = validateUpdateCaseBody(rawBody);
-    const caseRepo = resolveCaseRepo(deps);
-
-    const updated = await updateCaseUseCase(
-      { caseRepo },
-      {
-        userId: user.id,
-        caseId,
-        title: input.title,
-        status: input.status,
-        correlationId,
-      },
-    );
-    return jsonWithCorrelation(updated, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      const updated = await updateCaseUseCase(
+        { caseRepo },
+        {
+          userId: user.id,
+          caseId,
+          title: input.title,
+          status: input.status,
+          correlationId,
+        },
+      );
+      return jsonWithCorrelation(updated, 200, correlationId);
+    },
+  );
 }
 
 /**
@@ -218,34 +208,31 @@ export async function handleDeleteCase(
   rawCaseId: string,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(rawCaseId);
+      const url = new URL(request.url);
+      const acknowledgePaidLoss = validateAcknowledgePaidLossParam(
+        url.searchParams.get('acknowledgePaidLoss'),
+      );
+      const caseRepo = resolveCaseRepo(deps);
 
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(rawCaseId);
-    const url = new URL(request.url);
-    const acknowledgePaidLoss = validateAcknowledgePaidLossParam(
-      url.searchParams.get('acknowledgePaidLoss'),
-    );
-    const caseRepo = resolveCaseRepo(deps);
+      const result = await requestCaseDeletionUseCase(
+        { caseRepo },
+        {
+          userId: user.id,
+          caseId,
+          acknowledgePaidLoss,
+          correlationId,
+        },
+      );
 
-    const result = await requestCaseDeletionUseCase(
-      { caseRepo },
-      {
-        userId: user.id,
-        caseId,
-        acknowledgePaidLoss,
-        correlationId,
-      },
-    );
-
-    return jsonWithCorrelation(result, 202, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(result, 202, correlationId);
+    },
+  );
 }
 
 /**
@@ -256,48 +243,45 @@ export async function handleSaveRevision(
   rawCaseId: string,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]/revisions',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(rawCaseId);
+      const idempotencyKey = extractIdempotencyKey(request, false);
+      const rawBody = await parseJsonObjectBody(request);
+      const input = validateSaveRevisionBody(rawBody);
 
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(rawCaseId);
-    const idempotencyKey = extractIdempotencyKey(request, false);
-    const rawBody = await parseJsonObjectBody(request);
-    const input = validateSaveRevisionBody(rawBody);
+      const execute = async (caseRepo: CaseRepository) => {
+        const saved = await saveRevisionUseCase(
+          { caseRepo },
+          {
+            userId: user.id,
+            caseId,
+            inputsSchemaVersion: input.inputsSchemaVersion,
+            inputs: input.inputs,
+            correlationId,
+          },
+        );
+        return { status: 201, body: saved };
+      };
 
-    const execute = async (caseRepo: CaseRepository) => {
-      const saved = await saveRevisionUseCase(
-        { caseRepo },
+      const result = await withIdempotency(
         {
           userId: user.id,
-          caseId,
-          inputsSchemaVersion: input.inputsSchemaVersion,
-          inputs: input.inputs,
-          correlationId,
+          endpoint: `POST /api/v1/cases/${caseId}/revisions`,
+          key: idempotencyKey,
+          requestPayload: rawBody,
+          runInTransaction: (fn) => runIdempotentTx(deps, fn),
+          runDirect: () => execute(resolveCaseRepo(deps)),
         },
+        execute,
       );
-      return { status: 201, body: saved };
-    };
 
-    const result = await withIdempotency(
-      {
-        userId: user.id,
-        endpoint: `POST /api/v1/cases/${caseId}/revisions`,
-        key: idempotencyKey,
-        requestPayload: rawBody,
-        runInTransaction: (fn) => runIdempotentTx(deps, fn),
-        runDirect: () => execute(resolveCaseRepo(deps)),
-      },
-      execute,
-    );
-
-    return jsonWithCorrelation(result.body, result.status, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(result.body, result.status, correlationId);
+    },
+  );
 }
 
 /**
@@ -309,23 +293,20 @@ export async function handleGetRevision(
   rawRevisionNo: string,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]/revisions/[n]',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(rawCaseId);
+      const revisionNo = parseRevisionNoParam(rawRevisionNo);
+      const caseRepo = resolveCaseRepo(deps);
 
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(rawCaseId);
-    const revisionNo = parseRevisionNoParam(rawRevisionNo);
-    const caseRepo = resolveCaseRepo(deps);
+      const found = await getRevisionUseCase({ caseRepo }, { userId: user.id, caseId, revisionNo });
 
-    const found = await getRevisionUseCase({ caseRepo }, { userId: user.id, caseId, revisionNo });
-
-    return jsonWithCorrelation(found, 200, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(found, 200, correlationId);
+    },
+  );
 }
 
 /**
@@ -337,51 +318,48 @@ export async function handleAttachEvidence(
   rawRevisionNo: string,
   deps?: CaseRouteDeps,
 ): Promise<NextResponse> {
-  const authResult = await (deps?.requireUser ?? requireApiUser)(request);
-  if (!authResult.ok) {
-    return authResult.response;
-  }
+  return executeAuthenticatedRequest(
+    request,
+    '/api/v1/cases/[caseId]/revisions/[n]/evidence',
+    deps,
+    async ({ user, correlationId }) => {
+      const caseId = parseCaseIdParam(rawCaseId);
+      const revisionNo = parseRevisionNoParam(rawRevisionNo);
+      const idempotencyKey = extractIdempotencyKey(request, false);
+      const rawBody = await parseJsonObjectBody(request);
+      const input = validateAttachEvidenceBody(rawBody);
 
-  const { user, correlationId } = authResult;
-  try {
-    const caseId = parseCaseIdParam(rawCaseId);
-    const revisionNo = parseRevisionNoParam(rawRevisionNo);
-    const idempotencyKey = extractIdempotencyKey(request, false);
-    const rawBody = await parseJsonObjectBody(request);
-    const input = validateAttachEvidenceBody(rawBody);
+      const execute = async (caseRepo: CaseRepository) => {
+        const created = await attachEvidenceUseCase(
+          { caseRepo },
+          {
+            userId: user.id,
+            caseId,
+            revisionNo,
+            fieldPath: input.fieldPath,
+            provenance: input.provenance,
+            kind: input.kind,
+            summary: input.summary,
+            sourceRef: input.sourceRef,
+            capturedAt: input.capturedAt,
+          },
+        );
+        return { status: 201, body: created };
+      };
 
-    const execute = async (caseRepo: CaseRepository) => {
-      const created = await attachEvidenceUseCase(
-        { caseRepo },
+      const result = await withIdempotency(
         {
           userId: user.id,
-          caseId,
-          revisionNo,
-          fieldPath: input.fieldPath,
-          provenance: input.provenance,
-          kind: input.kind,
-          summary: input.summary,
-          sourceRef: input.sourceRef,
-          capturedAt: input.capturedAt,
+          endpoint: `POST /api/v1/cases/${caseId}/revisions/${revisionNo}/evidence`,
+          key: idempotencyKey,
+          requestPayload: rawBody,
+          runInTransaction: (fn) => runIdempotentTx(deps, fn),
+          runDirect: () => execute(resolveCaseRepo(deps)),
         },
+        execute,
       );
-      return { status: 201, body: created };
-    };
 
-    const result = await withIdempotency(
-      {
-        userId: user.id,
-        endpoint: `POST /api/v1/cases/${caseId}/revisions/${revisionNo}/evidence`,
-        key: idempotencyKey,
-        requestPayload: rawBody,
-        runInTransaction: (fn) => runIdempotentTx(deps, fn),
-        runDirect: () => execute(resolveCaseRepo(deps)),
-      },
-      execute,
-    );
-
-    return jsonWithCorrelation(result.body, result.status, correlationId);
-  } catch (error) {
-    return mapErrorToResponse(error, correlationId);
-  }
+      return jsonWithCorrelation(result.body, result.status, correlationId);
+    },
+  );
 }

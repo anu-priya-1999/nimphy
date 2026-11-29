@@ -24,7 +24,7 @@ Payment/entitlement integrity; users' unpublished book plans and cost data; acco
 | TH-12 | SQL injection | Parameterised queries only; ORM/query builder; no string-built SQL |
 | TH-13 | SSRF | Server never fetches user-supplied URLs; `source_ref` is stored text; PDF renderer blocks network; webhook cert URL restricted to PayPal hosts |
 | TH-14 | Rule Pack tampering | Immutable published packs + content hash; operator-only publish; audit |
-| TH-15 | Secrets leakage | Env-managed secrets, never in repo/client bundle; log scrubbing; secret scanning in CI |
+| TH-15 | Secrets leakage | Env-managed secrets, never in repo/client bundle; centralized log scrubbing (`@nimphy/domain` redaction + `apps/web` JSON logger); safe stack-free error serialization; correlation ID validation (`^[A-Za-z0-9._-]{1,128}$`); fail-closed audit value validation (`AuditValidationError`); secret scanning in CI |
 | TH-16 | Denial of service / scraping | Rate limits, body limits, timeouts, cost caps |
 | TH-17 | Data loss | Backups and restore drills (§12) |
 | TH-18 | Malicious file/PDF injection | Renderer given sanitised content only; no remote resources; no user-uploaded files at MVP |
@@ -71,9 +71,14 @@ Dedicated endpoint; raw-body capture; max body size; signature verification (Pay
 - Privacy notice, cookie notice, DPA/subprocessor list: **OPEN — requires legal input**.
 - Deletion: two-phase, resumable; user content is purged, the user row is tombstoned only when orders exist, payment records are retained in minimised, PII-free form, payer data in raw webhook bodies is redacted (doc 06 §8). Payment, audit and event retention periods are **OPEN — requires legal/tax review (OQ-011)**; none is asserted here.
 
-## 11. Audit logs
+## 11. Audit logs & centralized log scrubbing
 
 Append-only `audit_log` (doc 06); records who/what/when/outcome for auth-sensitive and money actions; no secrets/PII beyond ids; access restricted to operators; retention OPEN.
+
+- **Centralized log scrubbing (`TH-15`):** Pure redaction utilities in `@nimphy/domain` (`redactString`, `redactValue`, `isSensitiveKey`, `containsSensitiveValue`) scrub sensitive keys (case-insensitive across camelCase, snake_case, and kebab-case: `authorization`, `cookie`, `set-cookie`, `password`, `secret`, `token`, `apiKey`, `credential`, `prompt`, `completion`, `rawBody`, `signature`, `email`, database URLs) and embedded credential patterns (PostgreSQL/DB URIs, Bearer tokens, JWTs, `sk-`/`pk_`/`rk_` API keys, key-value/JSON assignments, sensitive query parameters, and email addresses) while preserving harmless UUIDs, SemVer strings, and `sha256:` hashes. Database error sanitization (`sanitizeErrorMessage` in `@nimphy/persistence`) delegates to `redactString` and never falls back to logging raw unsanitized database errors.
+- **Correlation ID validation and propagation:** Incoming `x-correlation-id` headers are validated against `^[A-Za-z0-9._-]{1,128}$`. Invalid, control-character, CRLF, or missing headers are never reflected; a fresh `crypto.randomUUID()` is generated once per request at the application boundary and propagated consistently across `x-correlation-id` headers, RFC 7807 `correlationId` error bodies, and structured logs.
+- **Safe error serialization:** `serializeSafeError` omits raw stack traces and redacts error messages, codes, and nested `cause` chains. HTTP error mapping (`mapErrorToResponse`) returns standardized RFC 7807 problem details (`ERR-SYS-001` for unexpected failures) without exposing internal exceptions or database credentials.
+- **Audit value validation:** `validateAuditEvent` (`@nimphy/persistence`) enforces `Object.hasOwn` action allow-list lookup (blocking prototype-chain keys), rejects non-object/null/array inputs, unknown top-level keys, non-finite numbers, oversized strings, control characters/newlines in identifiers, invalid correlation IDs, and fails closed with `AuditValidationError` when `containsSensitiveValue` detects PII or credentials inside otherwise permitted detail strings.
 
 ## 12. Data retention, backup, recovery
 

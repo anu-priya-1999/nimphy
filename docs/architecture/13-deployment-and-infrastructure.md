@@ -49,7 +49,7 @@ Held in the host's secret manager; named per environment; rotated on suspicion o
 
 | Concern | Approach |
 |---|---|
-| Logging | Structured JSON with correlation id, user id (hashed or id only), route, status, duration; no secrets, no prompts, no raw webhook bodies in application logs |
+| Logging | One-line structured JSON via `apps/web/lib/logging/` (`timestamp`, `level`, `event`, `correlationId`, `method`, `route`, `status`, `durationMs`, optional `userId`, redacted `error`/`meta`); correlation IDs validated against `^[A-Za-z0-9._-]{1,128}$` or generated via `crypto.randomUUID()`; route templates only (no raw URLs, query strings, cookies, authorization headers, request/webhook bodies, prompts, completions, or raw error stacks) |
 | Error tracking | Hosted error tracker (**OPEN**) with PII scrubbing |
 | Metrics | Minimal: request rate/latency/error, webhook outcomes, AI cost and failure rate, orders by state |
 | Alerts | Signature-failure spike; **oldest unprocessed webhook event age**; `FAILED_RETRYABLE` with high attempt count; **any `FAILED_TERMINAL` or `REJECTED` event**; orders stuck in `CAPTURE_REQUESTED`; orders past TTL not expired; the two entitlement invariants (completed order without active entitlement; active entitlement without completed order); amount mismatch; `pending_deletion` rows older than threshold; failed purge attempts; AI failure rate; DB errors (definitions and proposed thresholds: doc 08 §5.11, doc 06 §8.3) |

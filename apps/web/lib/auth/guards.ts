@@ -1,10 +1,15 @@
-import crypto from 'node:crypto';
 import type { UserId } from '@nimphy/domain';
 import { redirect } from 'next/navigation';
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
+import {
+  createProblemResponse,
+  mapErrorToResponse,
+  type ApiErrorCode,
+  type ApiProblemBody,
+} from '../api/errors';
+import { resolveRequestCorrelationId } from '../logging/request-logger';
 import {
   CSRF_SAFE_METHODS,
-  CsrfValidationError,
   resolveCsrfConfig,
   verifyCsrfRequest,
   type CsrfConfig,
@@ -12,7 +17,6 @@ import {
 } from '../security/csrf';
 import {
   ForbiddenResourceError,
-  IdentityInfrastructureError,
   InactiveAccountError,
   requireCurrentUser,
   UnauthenticatedError,
@@ -57,35 +61,15 @@ export function assertResourceOwner(actorUserId: UserId, ownerUserId: UserId): v
   }
 }
 
-export interface ProblemDetailBody {
-  readonly type: string;
-  readonly code: string;
-  readonly title: string;
-  readonly status: number;
-  readonly correlationId: string;
-}
+export type ProblemDetailBody = ApiProblemBody;
 
 export function createErrorResponse(
-  code: string,
+  code: ApiErrorCode,
   title: string,
   status: number,
-  correlationId: string = crypto.randomUUID(),
+  correlationId?: string,
 ): NextResponse<ProblemDetailBody> {
-  return NextResponse.json(
-    {
-      type: `https://nimphy.example/errors/${code}`,
-      code,
-      title,
-      status,
-      correlationId,
-    },
-    {
-      status,
-      headers: {
-        'x-correlation-id': correlationId,
-      },
-    },
-  );
+  return createProblemResponse(code, correlationId, { status, title });
 }
 
 /**
@@ -94,35 +78,14 @@ export function createErrorResponse(
  */
 export function mapAuthErrorToResponse(
   error: unknown,
-  correlationId: string = crypto.randomUUID(),
+  correlationId?: string,
 ): NextResponse<ProblemDetailBody> {
-  if (error instanceof UnauthenticatedError || error instanceof InactiveAccountError) {
-    return createErrorResponse('ERR-AUTH-001', 'Authentication required', 401, correlationId);
-  }
-  if (error instanceof CsrfValidationError) {
-    return createErrorResponse(
-      error.code,
-      'CSRF or origin check failed',
-      error.status,
-      correlationId,
-    );
-  }
-  if (error instanceof ForbiddenResourceError) {
-    return createErrorResponse('ERR-RES-001', 'Resource not found', 404, correlationId);
-  }
-  if (error instanceof IdentityInfrastructureError) {
-    return createErrorResponse(
-      'ERR-SYS-001',
-      'Authentication service unavailable',
-      503,
-      correlationId,
-    );
-  }
-  return createErrorResponse('ERR-SYS-001', 'Unexpected error', 500, correlationId);
+  return mapErrorToResponse(error, correlationId);
 }
 
 export interface ApiGuardOptions {
   readonly enforceCsrf?: boolean;
+  readonly correlationId?: string;
   readonly resolveUser?: () => Promise<AuthenticatedUser>;
   readonly getCsrfConfig?: () => CsrfConfig;
 }
@@ -140,7 +103,7 @@ export async function requireApiUser(
   request: CsrfRequestLike,
   options: ApiGuardOptions = {},
 ): Promise<ApiGuardResult> {
-  const correlationId: string = request.headers.get('x-correlation-id') ?? crypto.randomUUID();
+  const correlationId = options.correlationId ?? resolveRequestCorrelationId(request);
   const method = request.method.toUpperCase();
   const shouldCheckCsrf = options.enforceCsrf ?? !CSRF_SAFE_METHODS.has(method);
 
