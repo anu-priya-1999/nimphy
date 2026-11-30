@@ -101,6 +101,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 - **Scope:** correlation ids, log scrubbing, allow-list audit mapper tests (the `audit_log` table itself ships in STEP-010). **Depends:** 010. **Tests:** no-secret-in-logs test. **Docs:** 11, 13.
 
 ### STEP-015 UI shell and design tokens
+- **Status:** Accepted / Complete — Formally accepted by repository owner on 2026-11-30 (see `docs/DESIGN.md`).
 - **Scope:** layout, primitives, `ProvenanceBadge`, `DisclaimerBanner`, a11y baseline. **Depends:** 001. **Tests:** component + axe checks. **Docs:** 10, DESIGN.md.
 
 ### STEP-016 Case list/create and input form

@@ -27,8 +27,12 @@ Single web app inside the monolith (`apps/web`). Server components for data-ligh
 
 ## 3. Component architecture
 
-- **Primitives:** Button, Field, MoneyInput, PercentInput, Select, Table, Badge, Callout, Dialog.
-- **Domain components:** `ProvenanceBadge` (user_input / official_fact / estimate / assumption), `ScenarioTable`, `BreakEvenCard`, `SensitivityChart`, `TraceViewer`, `MissingEvidenceList`, `DisclaimerBanner`, `RulePackChip`, `MemoView`, `DossierPreview`, `PaymentStatus`.
+- **Primitives (`apps/web/components/ui/`):** `Button`, `Field`, `MoneyInput`, `PercentInput`, `Select`, `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption`), `Badge`, `Callout`, `Dialog`.
+  - `MoneyInput` and `PercentInput` are strictly presentational primitives (no financial parsing, rounding, or arithmetic per P-01).
+  - `Dialog` implements `role="dialog"`, `aria-modal="true"`, Escape dismissal, Tab/Shift+Tab focus trapping, and focus restoration on close.
+- **State components (`apps/web/components/states/`):** `ErrorBanner` (safe user-facing message + optional correlation ID), `LoadingState`, `EmptyState`, `UnauthorizedState`.
+- **Shell components (`apps/web/components/shell/`):** `AppShell` (skip-to-content link, `main#main-content` landmark), `AppHeader` (responsive navigation, conditional Clerk auth controls), `AppFooter`.
+- **Domain components (`apps/web/components/domain/`):** `ProvenanceBadge` (canonical `user_input` / `official_fact` / `estimate` / `assumption` from `@nimphy/domain`, always pairing distinct styling with visible text), `DisclaimerBanner` (canonical `SCENARIO_DISCLAIMER_TEXT` from `@nimphy/domain`), plus planned STEP-016…018/021…028 components (`ScenarioTable`, `BreakEvenCard`, `SensitivityChart`, `TraceViewer`, `MissingEvidenceList`, `RulePackChip`, `MemoView`, `DossierPreview`, `PaymentStatus`).
 - Components are presentational; data loading in route-level server functions; API client in one module.
 
 ## 4. State management
@@ -67,9 +71,12 @@ Mobile-first layouts; tables collapse to stacked cards; results use tabs for Low
 
 ## 10. Design system
 
-Carry-over candidate from the predecessor plan: shadcn/ui-style component primitives (doc 01 R-3; **OPEN**, OQ-014).
+Light-mode baseline established in STEP-015 using Tailwind CSS 3.4.17 with semantic CSS custom properties in `apps/web/app/globals.css` mapped in `apps/web/tailwind.config.ts`:
 
-Tokens (colour, spacing, type scale) in Tailwind config; light/dark **OPEN**; `docs/DESIGN.md` is the living snapshot of what is implemented, while token specification lives with code once scaffolded. Visual identity is **OPEN** (no brand assets known).
+- **Surfaces & foregrounds:** `--color-background`, `--color-surface`, `--color-surface-muted`, `--color-surface-subtle`, `--color-foreground`, `--color-foreground-muted`, `--color-foreground-subtle`.
+- **Actions & focus:** `--color-primary` / `--color-secondary` / `--color-accent`, `--color-border` / `--color-border-strong`, `--color-ring` with global `:focus-visible` outline and `prefers-reduced-motion` support.
+- **Feedback & provenance:** semantic `success`, `warning`, `danger`, `info`, and `provenance` (`user`, `official`, `estimate`, `assumption`) tokens, plus `--radius-*` and `--shadow-*`.
+- Dark-mode toggle is deferred (**OPEN**). Visual identity and brand assets remain **OPEN**. `docs/DESIGN.md` records the living snapshot of what is implemented.
 
 ## 11. Authentication flows
 

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint --config ../../eslint.config.mjs app",
+    "lint": "eslint --config ../../eslint.config.mjs .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

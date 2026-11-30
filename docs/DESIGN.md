@@ -7,11 +7,11 @@ This document is the living record of the system state, architecture decisions, 
 ## 1. System Status & Roadmap Position
 
 - **Architecture Package Version:** 0.4.0
-- **Current Phase:** Phase 2 (Persistence & Identity)
-- **Current Step:** STEP-014 (Structured Logging and Audit Mapper Hardening) — Accepted / Complete (Owner Acceptance: 2026-11-29)
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29 (implemented and verified on 2026-11-29): pure correlation ID validation & centralized redaction in `@nimphy/domain`, one-line structured JSON logger & single-emission `withRequestLogging` instrumentation in `apps/web`, consolidated RFC 7807 error mapping (`errors.ts` / `guards.ts`), `sanitizeErrorMessage` delegation in `@nimphy/persistence`, fail-closed `validateAuditEvent` hardening (`Object.hasOwn`, strict top-level/identifier/number/PII-value checks), and `no-secret-in-logs` + audit DB regression suites.
+- **Current Phase:** Phase 3 (Product Surface — Calc Flow)
+- **Current Step:** STEP-015 (UI Shell & Design Tokens) — **Accepted / Complete** (Formally accepted by repository owner on 2026-11-30)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30: semantic CSS custom properties (`apps/web/app/globals.css`) and Tailwind token mappings (`apps/web/tailwind.config.ts`) with `:focus-visible` and `prefers-reduced-motion` baseline, 9 composable UI primitives (`apps/web/components/ui/`), 4 state components (`apps/web/components/states/`), `ProvenanceBadge` & `DisclaimerBanner` (`apps/web/components/domain/`), responsive `AppShell`/`AppHeader`/`AppFooter` (`apps/web/components/shell/`) preserving conditional `ClerkProvider` and anonymous access, plus Vitest + `axe-core` accessibility verification.
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-015 (AI Memo Synthesis Port & Guardrails) — strictly unauthorized until explicit repository-owner review and written authorization.
+- **Next Proposed Step:** STEP-016 (Case List/Create and Input Form) — strictly unauthorized until explicit written authorization from the repository owner.
 
 ---
 
@@ -36,6 +36,7 @@ All versions confirmed against repository manifests and `pnpm-lock.yaml`:
 | **Mutation Test Runner**   | @stryker-mutator/vitest-runner | `10.1.1`        | Official Vitest test runner plugin for StrykerJS                                                                    |
 | **Test Environment**       | jsdom                          | `26.0.0`        | Headless browser environment simulating DOM for Vitest                                                              |
 | **React Testing**          | React Testing Library          | `16.2.0`        | `@testing-library/react` for component and accessibility testing                                                    |
+| **Accessibility Testing**  | axe-core                       | `^4.14.1`       | Automated WCAG accessibility checks in Vitest component and shell suites                                            |
 | **DOM Testing**            | DOM Testing Library            | `10.4.0`        | `@testing-library/dom` query utilities                                                                              |
 | **Vite React Plugin**      | @vitejs/plugin-react           | `4.3.4`         | Vite plugin providing React JSX compilation for Vitest                                                              |
 | **Code Formatter**         | Prettier                       | `3.5.3`         | Code formatting with LF line endings; architecture docs ignored                                                     |
@@ -63,7 +64,7 @@ All packages established as valid TypeScript workspaces. Dependency arrows point
 | **`@nimphy/documents`**   | `packages/documents`   | Dossier assembly and Markdown/PDF document generation                                | Package stub; depends only on `@nimphy/domain`                                                                                                                                                                                                                                                                                                                     |
 | **`@nimphy/payments`**    | `packages/payments`    | PayPal port, payment state machine, webhook processing                               | Package stub; depends only on `@nimphy/domain`                                                                                                                                                                                                                                                                                                                     |
 | **`@nimphy/persistence`** | `packages/persistence` | PostgreSQL client, schema migrations, repositories                                   | **Complete database foundation; depends only on `@nimphy/domain`; zero ORM dependencies; exports pool manager, migration runner, bootstrap helpers, and allow-list audit writer; 85 integration tests across 7 test files (`tests/db`); 100% green**                                                                                                               |
-| **`@nimphy/web`**         | `apps/web`             | Next.js App Router application shell and UI                                          | App shell with layout, styling, disclaimer banner, smoke tests (2 tests passed)                                                                                                                                                                                                                                                                                    |
+| **`@nimphy/web`**         | `apps/web`             | Next.js App Router application shell and UI                                          | **STEP-015 accepted / complete (2026-11-30); semantic design tokens (`globals.css`, `tailwind.config.ts`), 9 UI primitives, 4 state components, `ProvenanceBadge`, `DisclaimerBanner`, `AppShell`/`AppHeader`/`AppFooter`, conditional `ClerkProvider`, 25 component/shell/a11y tests with `axe-core`**                                                            |
 
 ---
 
@@ -900,9 +901,27 @@ nimphy/
 
 ---
 
-## 19. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
+## 19. STEP-015 — UI Shell & Design Tokens (Accepted / Complete — 2026-11-30)
 
-**STEP-015: AI Memo Synthesis Port & Guardrails (Proposed — Strictly Unauthorized)**
+1. **Design Tokens & Accessibility Baseline (`apps/web/app/globals.css`, `apps/web/tailwind.config.ts`):**
+   - Light-mode baseline semantic CSS custom properties for backgrounds, surfaces, foregrounds, primary/secondary/accent actions, borders, focus ring, feedback states (`success`, `warning`, `danger`, `info`), provenance states (`user`, `official`, `estimate`, `assumption`), radii, and shadows.
+   - Global `:focus-visible` outline treatment and `@media (prefers-reduced-motion: reduce)` baseline.
+2. **Reusable UI Primitives & State Components (`apps/web/components/ui/`, `apps/web/components/states/`):**
+   - 9 primitives: `Button`, `Field`, `MoneyInput`, `PercentInput`, `Select`, `Table` (with `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption`), `Badge`, `Callout`, and `Dialog` (Escape dismissal, Tab/Shift+Tab focus trap, focus restoration). `MoneyInput` and `PercentInput` remain strictly presentational (P-01).
+   - 4 state components: `ErrorBanner` (safe user-facing message + optional correlation ID), `LoadingState`, `EmptyState`, and `UnauthorizedState`.
+3. **Domain Components & Application Shell (`apps/web/components/domain/`, `apps/web/components/shell/`, `apps/web/app/`):**
+   - `ProvenanceBadge` consuming `PROVENANCE_VALUES` and `PROVENANCE_DESCRIPTIONS` from `@nimphy/domain` with distinct styling and explicit text labels (P-07).
+   - `DisclaimerBanner` consuming `SCENARIO_DISCLAIMER_TEXT` from `@nimphy/domain` (FR-024).
+   - `AppShell`, `AppHeader`, and `AppFooter` with skip-to-content link, semantic landmarks (`banner`, `navigation`, `main#main-content`, `contentinfo`), responsive layout, conditional `ClerkProvider` preservation, and anonymous home page access.
+4. **Linting & Accessibility Verification:**
+   - Updated `apps/web/package.json` `lint` script to cover all of `apps/web` (`.`).
+   - Added `axe-core` (`^4.14.1`) in root `devDependencies` and Vitest + React Testing Library + `axe-core` suites across UI primitives, state components, domain components, application shell, and home page.
+
+---
+
+## 20. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
+
+**STEP-016: Case List/Create and Input Form (Proposed — Strictly Unauthorized)**
 
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
@@ -910,5 +929,6 @@ nimphy/
   - **STEP-012 — Case and Revision Use-Cases + API** (Accepted 2026-11-28)
   - **STEP-013 — Calculation Use-Case + API** (Complete & Verified; Awaiting Formal Owner Review)
   - **STEP-014 — Structured Logging and Audit Mapper Hardening** (Accepted / Complete — 2026-11-29)
-  - **STEP-015 — AI Memo Synthesis Port & Guardrails** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-015 until explicitly authorized by the repository owner.
+  - **STEP-015 — UI Shell & Design Tokens** (Accepted / Complete — 2026-11-30)
+  - **STEP-016 — Case List/Create and Input Form** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-016 until STEP-016 is explicitly authorized by the repository owner.

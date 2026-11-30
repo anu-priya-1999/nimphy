@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 export default function SignUpPage() {
   return (
-    <main className="min-h-screen flex items-center justify-center p-6 bg-slate-50">
+    <main className="flex min-h-screen items-center justify-center bg-background p-6">
       <SignUp />
     </main>
   );
