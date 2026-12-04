@@ -68,6 +68,7 @@ describe('Application Shell', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Get started' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'User account' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Cases' })).toBeNull();
 
     clerkMockState.authState = 'signed-in';
     rerender(
@@ -77,6 +78,7 @@ describe('Application Shell', () => {
     );
 
     expect(screen.getByRole('button', { name: 'User account' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Cases' }).getAttribute('href')).toBe('/cases');
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
   });
 

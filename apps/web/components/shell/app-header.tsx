@@ -59,6 +59,12 @@ export function AppHeader({ className = '' }: AppHeaderProps) {
               </Show>
 
               <Show when="signed-in">
+                <Link
+                  href="/cases"
+                  className="rounded-md px-3 py-2 text-foreground-muted hover:bg-secondary hover:text-foreground transition-colors"
+                >
+                  Cases
+                </Link>
                 <UserButton />
               </Show>
             </Suspense>

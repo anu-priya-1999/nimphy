@@ -1,0 +1,12 @@
+# STEP-016 Engineering Notes: Case List/Create and Input Form
+
+- **Validation Parity:** `apps/web/lib/cases/shared-validation.ts` is the single source of truth for `validateCreateCaseBodyResult`, `validateUpdateCaseBodyResult`, and `validateSaveRevisionBodyResult`. `apps/web/lib/cases/validation.ts` wraps them with `ApiProblemError`.
+- **Money & Percent Parsing:** `apps/web/lib/forms/money.ts` and `apps/web/lib/forms/percent.ts` support `en-US`, `de-DE`, `fr-FR`, and `ja-JP` locales, reject scientific notation and excess fractional precision, and never use `parseFloat` or `Number(x) * 100`.
+- **Base Scenario Synchronization:** `scenarios.base.listPriceMinor` always mirrors `listPrice.value.amountMinor` and is disabled in the UI so it cannot diverge before EP-009 calculation.
+- **Marketplace:** Free-text input (1–100 chars trimmed), matching the EP-006 server contract without inventing a marketplace catalogue.
+- **E2E Origin Parity & CSRF:** `tests/e2e/playwright-env.ts` (`buildWebServerEnv`) aligns `APP_BASE_URL` with the Playwright-managed `webServer` origin (`http://localhost:3100` by default) only for the managed E2E server process; `apps/web/lib/security/csrf.ts` production CSRF validation is unchanged.
+- **Deterministic SSR Dates:** `apps/web/components/cases/case-list-view.tsx` (`formatDate`) pins `'en-US'` and `timeZone: 'UTC'` via `Intl.DateTimeFormat` to prevent SSR/hydration mismatches.
+- **Accessible Playwright Locators:** `tests/e2e/case-flow.spec.ts` uses `getByRole('textbox', { name: /^List price/i })` and `getByRole('textbox', { name: /^Unit production cost/i })` to avoid ambiguous matches against provenance `<select>` labels.
+- **Clerk Testing & DB Isolation:** `tests/e2e/clerk.setup.ts` runs `clerkSetup()` (`@clerk/testing/playwright`) before `chromium`, `playwright.config.ts` forwards `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` to `CLERK_PUBLISHABLE_KEY`, and `resolveE2eDatabaseUrl` enforces `E2E_DATABASE_URL` targeting `nimphy_e2e` (rejecting `nimphy_dev` or missing URLs).
+- **Non-Blocking Windows Issue:** A Windows Node/`libuv` `UV_HANDLE_CLOSING` teardown issue during Playwright exit is tracked as a separate non-blocking investigation.
+- **E2E Execution Requirements:** Running the full authenticated Playwright happy path (`tests/e2e/case-flow.spec.ts`) requires `E2E_DATABASE_URL` (`nimphy_e2e`), `CSRF_SECRET`, Clerk keys (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY`), and `E2E_CLERK_USER_EMAIL` / `E2E_CLERK_USER_PASSWORD`.

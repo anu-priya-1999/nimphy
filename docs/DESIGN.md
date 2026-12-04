@@ -8,10 +8,10 @@ This document is the living record of the system state, architecture decisions, 
 
 - **Architecture Package Version:** 0.4.0
 - **Current Phase:** Phase 3 (Product Surface — Calc Flow)
-- **Current Step:** STEP-015 (UI Shell & Design Tokens) — **Accepted / Complete** (Formally accepted by repository owner on 2026-11-30)
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30: semantic CSS custom properties (`apps/web/app/globals.css`) and Tailwind token mappings (`apps/web/tailwind.config.ts`) with `:focus-visible` and `prefers-reduced-motion` baseline, 9 composable UI primitives (`apps/web/components/ui/`), 4 state components (`apps/web/components/states/`), `ProvenanceBadge` & `DisclaimerBanner` (`apps/web/components/domain/`), responsive `AppShell`/`AppHeader`/`AppFooter` (`apps/web/components/shell/`) preserving conditional `ClerkProvider` and anonymous access, plus Vitest + `axe-core` accessibility verification.
+- **Current Step:** STEP-016 (Case List/Create and Input Form) — **Implemented — Awaiting Formal Owner Review** (2026-11-30)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**): authenticated `/cases`, `/cases/new`, and `/cases/[id]/inputs` routes with `requirePageUser` and 404 ownership guards, signed-in `/cases` navigation in `AppHeader`, browser-safe shared validation (`apps/web/lib/cases/shared-validation.ts`) reused by both client and server, locale-aware zero-float money and percentage parsers (`apps/web/lib/forms/`), typed browser API client with CSRF and idempotency (`apps/web/lib/api/client.ts`), base-scenario price synchronization, currency-switch clearing without silent conversion, `evidenceRefs` preservation, and Playwright E2E configuration (`playwright.config.ts`, `tests/e2e/case-flow.spec.ts`).
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-016 (Case List/Create and Input Form) — strictly unauthorized until explicit written authorization from the repository owner.
+- **Next Proposed Step:** STEP-017 (Evidence UI) — strictly unauthorized until explicit written authorization from the repository owner.
 
 ---
 
@@ -37,6 +37,7 @@ All versions confirmed against repository manifests and `pnpm-lock.yaml`:
 | **Test Environment**       | jsdom                          | `26.0.0`        | Headless browser environment simulating DOM for Vitest                                                              |
 | **React Testing**          | React Testing Library          | `16.2.0`        | `@testing-library/react` for component and accessibility testing                                                    |
 | **Accessibility Testing**  | axe-core                       | `^4.14.1`       | Automated WCAG accessibility checks in Vitest component and shell suites                                            |
+| **E2E Testing**            | @playwright/test               | `^1.65.1`       | Browser-level E2E test runner (`playwright.config.ts`, `pnpm test:e2e`)                                             |
 | **DOM Testing**            | DOM Testing Library            | `10.4.0`        | `@testing-library/dom` query utilities                                                                              |
 | **Vite React Plugin**      | @vitejs/plugin-react           | `4.3.4`         | Vite plugin providing React JSX compilation for Vitest                                                              |
 | **Code Formatter**         | Prettier                       | `3.5.3`         | Code formatting with LF line endings; architecture docs ignored                                                     |
@@ -921,7 +922,7 @@ nimphy/
 
 ## 20. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
 
-**STEP-016: Case List/Create and Input Form (Proposed — Strictly Unauthorized)**
+**STEP-017: Evidence UI (Proposed — Strictly Unauthorized)**
 
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
@@ -930,5 +931,38 @@ nimphy/
   - **STEP-013 — Calculation Use-Case + API** (Complete & Verified; Awaiting Formal Owner Review)
   - **STEP-014 — Structured Logging and Audit Mapper Hardening** (Accepted / Complete — 2026-11-29)
   - **STEP-015 — UI Shell & Design Tokens** (Accepted / Complete — 2026-11-30)
-  - **STEP-016 — Case List/Create and Input Form** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-016 until STEP-016 is explicitly authorized by the repository owner.
+  - **STEP-016 — Case List/Create and Input Form** (Implemented — Awaiting Formal Owner Review)
+  - **STEP-017 — Evidence UI** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-017 until STEP-017 is explicitly authorized by the repository owner.
+
+---
+
+## 21. Maintenance Hardening — Canonical PostgreSQL Bootstrap Consolidation
+
+- **Problem Resolved:** `pnpm db:bootstrap` (`scripts/db-bootstrap.mjs`) previously bypassed `packages/persistence/scripts/bootstrap.sql`, used hard-coded passwords (`migrator_pwd`, `app_pwd`, `purge_pwd`, `operator_pwd`), skipped role/membership-drift audits, and later partially duplicated functional-role/login provisioning in JavaScript while allowing `CREATEROLE`-only connections, `DATABASE_URL` fallback, and pre-`try` `pool.connect()`.
+- **Canonical Bootstrap Process (`pnpm db:bootstrap` → `scripts/db-bootstrap.mjs` → `packages/persistence/scripts/bootstrap.sql`):**
+  - `packages/persistence/scripts/bootstrap.sql` is the single authoritative PostgreSQL provisioning and audit implementation shared by both `scripts/db-bootstrap.mjs` (`pnpm db:bootstrap`) and `packages/persistence/src/migrations/bootstrap.ts` (`@nimphy/persistence`), with zero duplicated `CREATE ROLE`, `ALTER ROLE`, `GRANT`, or schema-permission SQL in JavaScript or TypeScript.
+  - `scripts/db-bootstrap.mjs` is pure orchestration: it requires dedicated `DBA_DATABASE_URL` (never falling back to `DATABASE_URL`) and four distinct >= 12-character passwords (`NIMPHY_MIGRATOR_PASSWORD`, `NIMPHY_APP_PASSWORD`, `NIMPHY_PURGE_PASSWORD`, `NIMPHY_OPERATOR_PASSWORD`), rejecting empty/weak/placeholder values and invalid `NIMPHY_BOOTSTRAP_POLICY` settings before opening any connection.
+  - Pool creation, client acquisition (`pool.connect()`), `BEGIN`, `COMMIT`/`ROLLBACK`, client release, and `pool.end()` all execute inside a protected `try/finally` lifecycle so connection failures still close the pool and cleanup errors never mask or leak the original error.
+  - Inside a single administrative transaction, `db-bootstrap.mjs` verifies PostgreSQL `SUPERUSER` (`rolsuper = true`, explicitly rejecting `CREATEROLE`-only connections), passes policy and credentials via parameterized transaction-local `set_config(..., true)`, and executes the complete canonical `bootstrap.sql` (which provisions the 5 `NOLOGIN` functional roles, provisions/syncs the 4 service login principals via `format('%I ... %L')`, clears sensitive settings immediately, grants `WITH INHERIT FALSE, SET TRUE` only when absent, runs all attribute/membership/transitive drift audits, and configures per-database `public` schema ownership and grants).
+  - Complete database URLs and secret values are redacted in all errors and logs (`sanitizeBootstrapError`). Hard-coded passwords were removed from `.github/workflows/ci.yml` (ephemeral masked per-run passwords) and `tests/db/*` helpers.
+
+---
+
+## 22. Maintenance Hardening — Separate Application and Migration Database Connections
+
+- **Problem Resolved:** Under the strict single-role membership model (`WITH INHERIT FALSE, SET TRUE`), `nimphy_app_login` belongs exclusively to `nimphy_app` and `nimphy_migrator_login` belongs exclusively to `nimphy_migrator`. Previously, both `@nimphy/web` (`apps/web/lib/db/server-db.ts`) and the migration runner (`scripts/db-migrate.mjs` and `packages/persistence/src/migrations/cli.ts`) read `DATABASE_URL`, preventing a single `DATABASE_URL` from representing both service identities.
+- **Confirmed Connection Contracts:**
+  - `DATABASE_URL`: Exclusive to the application runtime (`apps/web/lib/db/server-db.ts`), connecting as `nimphy_app_login` and activating `SET ROLE nimphy_app` on every pooled connection (and used as the base cluster URL by `scripts/run-db-tests.mjs` when provided).
+  - `MIGRATION_DATABASE_URL`: Exclusive to the migration runner (`scripts/db-migrate.mjs` / `pnpm db:migrate` and `packages/persistence/src/migrations/cli.ts`), connecting as `nimphy_migrator_login` and defaulting to `SET ROLE nimphy_migrator` with role verification, advisory locking, transactional execution, checksum validation, and error sanitization. Fails closed if missing and never falls back to `DATABASE_URL` or `DBA_DATABASE_URL`.
+  - `DBA_DATABASE_URL`: Exclusive to administrative `SUPERUSER` operations (`scripts/db-bootstrap.mjs` / `pnpm db:bootstrap` and `scripts/db-finalize-rule-publisher.mjs` / `pnpm db:finalize-rule-publisher`), never falling back to `DATABASE_URL`.
+  - `OPERATOR_DATABASE_URL`: Exclusive to `scripts/publish-rule-pack.mjs` (`pnpm rule-pack:publish`), connecting as `nimphy_operator_login` and activating `nimphy_operator`.
+  - Purge operations (`packages/persistence/src/cases/case-purge.ts`) accept an injected `SqlQueryClient` running under `nimphy_purge`; no unused `PURGE_DATABASE_URL` env contract was invented.
+- **Playwright E2E & CI Isolation:**
+  - `playwright.config.ts` (`tests/e2e/playwright-env.ts`, `tests/e2e/clerk.setup.ts`, `tests/e2e/case-flow.spec.ts`) runs its managed `@nimphy/web` `webServer` on dedicated port `3100` (`reuseExistingServer: false`), requires `E2E_DATABASE_URL` targeting `nimphy_e2e` (failing closed if missing or targeting `nimphy_dev`), and injects `E2E_DATABASE_URL` as `DATABASE_URL` into the managed `webServer` environment while ordinary `pnpm dev` continues using `DATABASE_URL` (`nimphy_dev`). When `E2E_BASE_URL` selects an external server, Playwright disables its managed `webServer` and does not inject `E2E_DATABASE_URL` into that external server, so the external server's database configuration must independently target `nimphy_e2e`.
+  - **E2E Origin Parity & CSRF Validation:** `buildWebServerEnv` injects `APP_BASE_URL` matching the managed Playwright `webServer` origin (`http://localhost:${e2ePort}`) only for the Playwright-managed server process; `apps/web/lib/security/csrf.ts` (`resolveCsrfConfig`, `verifyCsrfRequest`) is untouched and continues enforcing strict `https:` and constant-time Origin checks in production.
+  - **Clerk Testing Setup & Accessible Locators:** `tests/e2e/clerk.setup.ts` initializes `@clerk/testing/playwright` (`clerkSetup()`) in a serial `clerk-setup` project dependency (`playwright.config.ts` forwards `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` to `CLERK_PUBLISHABLE_KEY`), and `tests/e2e/case-flow.spec.ts` uses role-scoped accessible locators (`getByRole('textbox', { name: /^List price/i })`, `getByRole('textbox', { name: /^Unit production cost/i })`) to disambiguate monetary inputs from provenance `<select>` controls.
+  - **Deterministic SSR Date Formatting:** `CaseListView` (`apps/web/components/cases/case-list-view.tsx`) formats case timestamps with `Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })` to prevent server/client hydration mismatches.
+  - **Non-Blocking Windows Investigation:** A historical Windows-specific Node/`libuv` `UV_HANDLE_CLOSING` assertion was observed during Playwright process exit under Node `24.18.0`. After upgrading the local runtime to Node `24.23.0`, the issue was not reproduced in the subsequent full Playwright E2E run (3/3 passing); it remains recorded as a non-reproduced historical issue rather than a universally fixed defect.
+  - `.github/workflows/ci.yml` passes `MIGRATION_DATABASE_URL` using `nimphy_migrator_login` and the ephemeral `NIMPHY_MIGRATOR_PASSWORD` (transferred via `GITHUB_ENV` and masked with `::add-mask::`) to `pnpm db:migrate`, keeps `DBA_DATABASE_URL` for `pnpm db:bootstrap` and `pnpm db:finalize-rule-publisher`, and keeps `DATABASE_URL` for `pnpm test:db`.
+  - `.env.example` documents illustrative placeholders for `DATABASE_URL` (`nimphy_app_login` → `nimphy_dev`), `E2E_DATABASE_URL` (`nimphy_app_login` → `nimphy_e2e`), `MIGRATION_DATABASE_URL` (`nimphy_migrator_login`), and `DBA_DATABASE_URL` (`postgres`), removing `postgres:dev` from the application connection example.

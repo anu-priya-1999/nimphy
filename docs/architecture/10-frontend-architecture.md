@@ -33,6 +33,10 @@ Single web app inside the monolith (`apps/web`). Server components for data-ligh
 - **State components (`apps/web/components/states/`):** `ErrorBanner` (safe user-facing message + optional correlation ID), `LoadingState`, `EmptyState`, `UnauthorizedState`.
 - **Shell components (`apps/web/components/shell/`):** `AppShell` (skip-to-content link, `main#main-content` landmark), `AppHeader` (responsive navigation, conditional Clerk auth controls), `AppFooter`.
 - **Domain components (`apps/web/components/domain/`):** `ProvenanceBadge` (canonical `user_input` / `official_fact` / `estimate` / `assumption` from `@nimphy/domain`, always pairing distinct styling with visible text), `DisclaimerBanner` (canonical `SCENARIO_DISCLAIMER_TEXT` from `@nimphy/domain`), plus planned STEP-016…018/021…028 components (`ScenarioTable`, `BreakEvenCard`, `SensitivityChart`, `TraceViewer`, `MissingEvidenceList`, `RulePackChip`, `MemoView`, `DossierPreview`, `PaymentStatus`).
+- **Forms & API (`apps/web/lib/forms/`, `apps/web/lib/cases/shared-validation.ts`, `apps/web/lib/api/client.ts`):**
+  - Locale-aware money parsing (`parseLocalizedMoney`) and percentage parsing (`parseLocalizedPercent`) using `Intl.NumberFormat.formatToParts()` and `Money.fromDecimal()` without floating-point arithmetic.
+  - Shared browser-safe validation (`shared-validation.ts`) reused by both client forms and server API route handlers (`validation.ts`).
+  - Typed browser API client (`client.ts`) attaching `x-csrf-token` from `GET /api/auth/csrf`, stable `Idempotency-Key` per submission intent, and RFC 7807 `ApiProblemBody` / `correlationId` parsing.
 - Components are presentational; data loading in route-level server functions; API client in one module.
 
 ## 4. State management
