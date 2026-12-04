@@ -19,6 +19,8 @@ coverage/
 *.lcov
 .stryker-tmp/
 reports/
+test-results/
+playwright-report/
 
 # TypeScript build info
 *.tsbuildinfo

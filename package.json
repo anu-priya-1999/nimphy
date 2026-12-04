@@ -21,6 +21,7 @@
     "arch:check": "node scripts/check-docs.mjs && node scripts/check-boundaries.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
     "test:db": "node scripts/run-db-tests.mjs",
     "db:bootstrap": "node scripts/db-bootstrap.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",
@@ -31,6 +32,8 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "@clerk/testing": "2.2.50",
+    "@playwright/test": "^1.65.1",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@testing-library/dom": "10.4.0",
