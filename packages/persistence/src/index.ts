@@ -19,15 +19,6 @@ export type { DatabaseConfig, DatabasePool, DatabaseClient, SqlQueryClient } fro
 // Migrations Runner & Types
 export { runMigrations, loadMigrationFiles, computeSha256Checksum } from './migrations/runner';
 export {
-  bootstrapDatabase,
-  BOOTSTRAP_ROLES_SQL,
-  getBootstrapRolesSql,
-  getBootstrapDatabaseSql,
-  type RoleDriftPolicy,
-  type BootstrapRolesOptions,
-  type BootstrapOptions,
-} from './migrations/bootstrap';
-export {
   finalizeRulePublisherFunction,
   verifyRulePublisherFinalization,
 } from './migrations/finalize-rule-publisher';

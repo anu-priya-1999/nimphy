@@ -1,6 +1,6 @@
 -- Nimphy Cluster and Database Bootstrap SQL
 --
--- This script must be executed by an administrative user (DBA / Infrastructure Provisioner / superuser)
+-- This script must be executed by an administrative user (PostgreSQL SUPERUSER)
 -- once per PostgreSQL cluster / database before executing schema migrations.
 --
 -- Roles:
@@ -61,6 +61,10 @@ DECLARE
   has_inherit_col boolean;
   has_set_col boolean;
   pam_record RECORD;
+  v_provision_logins boolean;
+  v_login_spec RECORD;
+  v_password text;
+  v_has_membership boolean;
 BEGIN
   -- Determine role drift policy: default 'fail_closed', or 'normalize' if explicitly set
   policy := coalesce(current_setting('nimphy.bootstrap_policy', true), 'fail_closed');
@@ -175,12 +179,71 @@ BEGIN
     WHERE table_schema = 'pg_catalog' AND table_name = 'pg_auth_members' AND column_name = 'set_option'
   ) INTO has_set_col;
 
-  -- 1. Ensure all three functional roles exist
+  -- 1. Ensure all five functional roles exist
   FOREACH role_item IN ARRAY expected_roles LOOP
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_item) THEN
       EXECUTE format('CREATE ROLE %I WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION', role_item);
     END IF;
   END LOOP;
+
+  -- 1b. Provision or sync the 4 fixed service login principals when requested by the orchestrator
+  v_provision_logins := coalesce(nullif(current_setting('nimphy.bootstrap_provision_logins', true), ''), 'false') = 'true';
+  IF v_provision_logins THEN
+    FOR v_login_spec IN
+      SELECT * FROM (
+        VALUES
+          ('nimphy_migrator_login', 'nimphy_migrator', 'nimphy.migrator_password'),
+          ('nimphy_app_login', 'nimphy_app', 'nimphy.app_password'),
+          ('nimphy_purge_login', 'nimphy_purge', 'nimphy.purge_password'),
+          ('nimphy_operator_login', 'nimphy_operator', 'nimphy.operator_password')
+      ) AS specs(login_role, functional_role, setting_name)
+    LOOP
+      v_password := current_setting(v_login_spec.setting_name, true);
+      PERFORM set_config(v_login_spec.setting_name, '', true);
+
+      IF v_password IS NULL OR char_length(v_password) = 0 THEN
+        RAISE EXCEPTION 'Bootstrap failed: missing credential for login "%"', v_login_spec.login_role;
+      END IF;
+
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = v_login_spec.login_role) THEN
+        EXECUTE format(
+          'CREATE ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION',
+          v_login_spec.login_role,
+          v_password
+        );
+      ELSE
+        -- Sync password idempotently without masking any drifted security attributes
+        EXECUTE format('ALTER ROLE %I WITH PASSWORD %L', v_login_spec.login_role, v_password);
+      END IF;
+
+      v_password := NULL;
+
+      SELECT EXISTS (
+        SELECT 1
+        FROM pg_auth_members pam
+        JOIN pg_roles f_role ON f_role.oid = pam.roleid
+        JOIN pg_roles m_role ON m_role.oid = pam.member
+        WHERE f_role.rolname = v_login_spec.functional_role
+          AND m_role.rolname = v_login_spec.login_role
+      ) INTO v_has_membership;
+
+      -- Only grant initial membership when absent so existing drifted memberships fail audit
+      IF NOT v_has_membership THEN
+        EXECUTE format(
+          'GRANT %I TO %I WITH INHERIT FALSE, SET TRUE',
+          v_login_spec.functional_role,
+          v_login_spec.login_role
+        );
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- Clear sensitive transaction-local configuration values as soon as they are no longer required
+  PERFORM set_config('nimphy.bootstrap_provision_logins', '', true);
+  PERFORM set_config('nimphy.migrator_password', '', true);
+  PERFORM set_config('nimphy.app_password', '', true);
+  PERFORM set_config('nimphy.purge_password', '', true);
+  PERFORM set_config('nimphy.operator_password', '', true);
 
   -- 2. Explicitly require all designated service logins to exist in pg_roles with LOGIN and zero administrative attributes
   FOREACH role_item IN ARRAY allowed_logins LOOP

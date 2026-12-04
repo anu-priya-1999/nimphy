@@ -1,15 +1,13 @@
 import crypto from 'crypto';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  bootstrapDatabase,
-  createDatabasePool,
-  runMigrations,
-} from '../../packages/persistence/src/index';
+import { bootstrapDatabase } from '../../packages/persistence/src/admin';
+import { createDatabasePool, runMigrations } from '../../packages/persistence/src/index';
 import {
   createManagedTestPool,
   dropDatabaseCleanly,
   getBaseDatabaseUrl,
+  getTestLoginCredentials,
   MIGRATIONS_DIR,
   type ManagedTestPool,
 } from './test-helper';
@@ -29,16 +27,16 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
   let unauthPool: Pool;
 
   const migratorUsername = `nimphy_migrator_login_${Date.now()}`;
-  const migratorPassword = 'test_migrator_secret_password';
+  const migratorPassword = crypto.randomBytes(24).toString('hex');
 
   const appUsername = `nimphy_app_login_${Date.now()}`;
-  const appPassword = 'test_app_secret_password';
+  const appPassword = crypto.randomBytes(24).toString('hex');
 
   const purgeUsername = `nimphy_purge_login_${Date.now()}`;
-  const purgePassword = 'test_purge_secret_password';
+  const purgePassword = crypto.randomBytes(24).toString('hex');
 
   const unauthorizedUsername = `nimphy_unauth_login_${Date.now()}`;
-  const unauthorizedPassword = 'test_unauth_secret_password';
+  const unauthorizedPassword = crypto.randomBytes(24).toString('hex');
 
   let testDbMigratorUrl: string;
   let testDbAppUrl: string;
@@ -56,6 +54,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       // Create isolated test database
       await adminClient.query(`CREATE DATABASE "${testDbName}";`);
 
+      const creds = getTestLoginCredentials();
       // Ensure NOLOGIN service roles exist at cluster level
       await adminClient.query(`
         DO $$
@@ -77,16 +76,16 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
           END IF;
 
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_migrator_login') THEN
-            CREATE ROLE nimphy_migrator_login WITH LOGIN PASSWORD 'migrator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_migrator_login WITH LOGIN PASSWORD '${creds.migrator}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_app_login') THEN
-            CREATE ROLE nimphy_app_login WITH LOGIN PASSWORD 'app_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_app_login WITH LOGIN PASSWORD '${creds.app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge_login') THEN
-            CREATE ROLE nimphy_purge_login WITH LOGIN PASSWORD 'purge_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_purge_login WITH LOGIN PASSWORD '${creds.purge}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_operator_login') THEN
-            CREATE ROLE nimphy_operator_login WITH LOGIN PASSWORD 'operator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_operator_login WITH LOGIN PASSWORD '${creds.operator}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
 
           GRANT nimphy_migrator TO nimphy_migrator_login WITH INHERIT FALSE, SET TRUE;

@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { bootstrapDatabase } from '../../packages/persistence/src/index';
-import { dropDatabaseCleanly, getBaseDatabaseUrl } from './test-helper';
+import { bootstrapDatabase } from '../../packages/persistence/src/admin';
+import { dropDatabaseCleanly, getBaseDatabaseUrl, getTestLoginCredentials } from './test-helper';
 
 describe('Database Foundation — Bootstrap Role Drift & Membership Security Audit', () => {
   const baseDbUrl = getBaseDatabaseUrl();
@@ -52,21 +52,22 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
         END $$;
       `);
 
+      const creds = getTestLoginCredentials();
       // Ensure designated login roles exist
       await adminClient.query(`
         DO $$
         BEGIN
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${migratorUsername}') THEN
-            CREATE ROLE "${migratorUsername}" WITH LOGIN PASSWORD 'migrator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE "${migratorUsername}" WITH LOGIN PASSWORD '${creds.migrator}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${appUsername}') THEN
-            CREATE ROLE "${appUsername}" WITH LOGIN PASSWORD 'app_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE "${appUsername}" WITH LOGIN PASSWORD '${creds.app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${purgeUsername}') THEN
-            CREATE ROLE "${purgeUsername}" WITH LOGIN PASSWORD 'purge_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE "${purgeUsername}" WITH LOGIN PASSWORD '${creds.purge}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${operatorUsername}') THEN
-            CREATE ROLE "${operatorUsername}" WITH LOGIN PASSWORD 'operator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE "${operatorUsername}" WITH LOGIN PASSWORD '${creds.operator}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
         END $$;
       `);
@@ -327,7 +328,9 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
     const adminClient = await adminPool.connect();
     const intruder = `test_unauthorized_intruder_${Date.now()}`;
     try {
-      await adminClient.query(`CREATE ROLE "${intruder}" WITH LOGIN PASSWORD 'pwd';`);
+      await adminClient.query(
+        `CREATE ROLE "${intruder}" WITH LOGIN PASSWORD '${crypto.randomBytes(16).toString('hex')}';`,
+      );
       await adminClient.query(`GRANT nimphy_app TO "${intruder}" WITH INHERIT FALSE, SET TRUE;`);
 
       const targetClient = await targetAdminPool.connect();
@@ -787,7 +790,7 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
     const attackerRole = 'nimphy_app_login_attacker';
     try {
       await adminClient.query(
-        `CREATE ROLE "${attackerRole}" WITH LOGIN PASSWORD 'pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;`,
+        `CREATE ROLE "${attackerRole}" WITH LOGIN PASSWORD '${crypto.randomBytes(16).toString('hex')}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;`,
       );
       await adminClient.query(
         `GRANT nimphy_app TO "${attackerRole}" WITH INHERIT FALSE, SET TRUE;`,
@@ -816,7 +819,7 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
     const extraRole = 'nimphy_migrator_login_extra';
     try {
       await adminClient.query(
-        `CREATE ROLE "${extraRole}" WITH LOGIN PASSWORD 'pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;`,
+        `CREATE ROLE "${extraRole}" WITH LOGIN PASSWORD '${crypto.randomBytes(16).toString('hex')}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;`,
       );
       await adminClient.query(
         `GRANT nimphy_migrator TO "${extraRole}" WITH INHERIT FALSE, SET TRUE;`,
@@ -845,7 +848,7 @@ describe('Database Foundation — Bootstrap Role Drift & Membership Security Aud
     const testPurgeRole = 'nimphy_purge_login_test';
     try {
       await adminClient.query(
-        `CREATE ROLE "${testPurgeRole}" WITH LOGIN PASSWORD 'pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;`,
+        `CREATE ROLE "${testPurgeRole}" WITH LOGIN PASSWORD '${crypto.randomBytes(16).toString('hex')}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;`,
       );
       await adminClient.query(
         `GRANT nimphy_purge TO "${testPurgeRole}" WITH INHERIT FALSE, SET TRUE;`,

@@ -28,6 +28,7 @@ import {
 import {
   createIsolatedTestDb,
   createManagedTestPool,
+  getTestLoginCredentials,
   MIGRATIONS_DIR,
   type ManagedTestPool,
 } from './test-helper';
@@ -48,9 +49,11 @@ describe('STEP-013 — Migration 003, DBA Finalization, Operator Publishing & Ca
     adminPool = createDatabasePool({ connectionString: testDbUrl });
     await runMigrations(adminPool, { migrationsDir: MIGRATIONS_DIR });
 
+    const creds = getTestLoginCredentials();
+
     const appUrl = new URL(testDbUrl);
     appUrl.username = 'nimphy_app_login';
-    appUrl.password = 'app_pwd';
+    appUrl.password = creds.app;
     appManaged = createManagedTestPool({
       connectionString: appUrl.toString(),
       role: 'nimphy_app',
@@ -58,7 +61,7 @@ describe('STEP-013 — Migration 003, DBA Finalization, Operator Publishing & Ca
 
     const opUrl = new URL(testDbUrl);
     opUrl.username = 'nimphy_operator_login';
-    opUrl.password = 'operator_pwd';
+    opUrl.password = creds.operator;
     operatorManaged = createManagedTestPool({
       connectionString: opUrl.toString(),
       role: 'nimphy_operator',
@@ -181,7 +184,7 @@ describe('STEP-013 — Migration 003, DBA Finalization, Operator Publishing & Ca
     // 8. Valid publication via operator pool succeeds and writes 1 audit event
     const opUrl = new URL(testDbUrl);
     opUrl.username = 'nimphy_operator_login';
-    opUrl.password = 'operator_pwd';
+    opUrl.password = getTestLoginCredentials().operator;
 
     const firstPub = await publishRulePackWithOperatorPool({
       connectionString: opUrl.toString(),
@@ -381,7 +384,7 @@ describe('STEP-013 — Migration 003, DBA Finalization, Operator Publishing & Ca
   it('discards losing calculation, reloads winning Rule Pack by ID, and persists only winning selection and runs on two-pack race', async () => {
     const opUrl = new URL(testDbUrl);
     opUrl.username = 'nimphy_operator_login';
-    opUrl.password = 'operator_pwd';
+    opUrl.password = getTestLoginCredentials().operator;
 
     const raceMarketplace = 'TEST_MARKETPLACE_RACE';
     const pack1Artifact = parseRulePack({

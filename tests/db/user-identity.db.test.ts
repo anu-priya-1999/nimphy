@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootstrapDatabase } from '../../packages/persistence/src/admin';
 import {
-  bootstrapDatabase,
   createDatabasePool,
   findOrCreateUserByIdpSubject,
   findUserByIdpSubject,
@@ -12,6 +12,7 @@ import {
   createManagedTestPool,
   dropDatabaseCleanly,
   getBaseDatabaseUrl,
+  getTestLoginCredentials,
   MIGRATIONS_DIR,
   type ManagedTestPool,
 } from './test-helper';
@@ -21,7 +22,7 @@ describe('Database Identity Mapping — app_users Repository under nimphy_app (S
   const suffix = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const testDbName = `nimphy_test_identity_${suffix}`.slice(0, 63);
   const appUsername = `nimphy_identity_app_${suffix}`.slice(0, 63);
-  const appPassword = 'test_identity_app_secret_password';
+  const appPassword = crypto.randomBytes(24).toString('hex');
 
   let adminPool: Pool;
   let appManaged: ManagedTestPool;
@@ -39,6 +40,7 @@ describe('Database Identity Mapping — app_users Repository under nimphy_app (S
     const adminClient = await adminPool.connect();
     try {
       await adminClient.query(`CREATE DATABASE "${testDbName}";`);
+      const creds = getTestLoginCredentials();
       await adminClient.query(`
         DO $$
         BEGIN
@@ -52,13 +54,13 @@ describe('Database Identity Mapping — app_users Repository under nimphy_app (S
             CREATE ROLE nimphy_purge WITH NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_migrator_login') THEN
-            CREATE ROLE nimphy_migrator_login WITH LOGIN PASSWORD 'migrator_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_migrator_login WITH LOGIN PASSWORD '${creds.migrator}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_app_login') THEN
-            CREATE ROLE nimphy_app_login WITH LOGIN PASSWORD 'app_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_app_login WITH LOGIN PASSWORD '${creds.app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'nimphy_purge_login') THEN
-            CREATE ROLE nimphy_purge_login WITH LOGIN PASSWORD 'purge_pwd' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+            CREATE ROLE nimphy_purge_login WITH LOGIN PASSWORD '${creds.purge}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
           END IF;
           GRANT nimphy_migrator TO nimphy_migrator_login WITH INHERIT FALSE, SET TRUE;
           GRANT nimphy_app TO nimphy_app_login WITH INHERIT FALSE, SET TRUE;
