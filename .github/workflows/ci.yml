@@ -168,9 +168,9 @@ jobs:
         run: pnpm db:bootstrap
 
       - name: Run database migrations on empty PostgreSQL 16 database
-        env:
-          DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test
-        run: pnpm db:migrate
+        run: |
+          : "${NIMPHY_MIGRATOR_PASSWORD:?Missing generated migrator password}"
+          MIGRATION_DATABASE_URL="postgresql://nimphy_migrator_login:${NIMPHY_MIGRATOR_PASSWORD}@localhost:5432/nimphy_test" pnpm db:migrate
 
       - name: Finalize Rule Pack publisher ownership and grants (ADR-026)
         env:

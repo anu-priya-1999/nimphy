@@ -14,7 +14,7 @@ const { Pool } = pg;
 const ADVISORY_LOCK_KEY_1 = 481927;
 const ADVISORY_LOCK_KEY_2 = 391823;
 
-function sanitizeErrorMessage(message) {
+export function sanitizeErrorMessage(message) {
   return message
     .replace(/postgres(ql)?:\/\/[^:]+:([^@]+)@/gi, 'postgresql://[REDACTED]:[REDACTED]@')
     .replace(
@@ -86,7 +86,8 @@ export function loadMigrations(migrationsDir) {
 }
 
 export async function migrate(connectionString, migrationsDir, options = {}) {
-  const pool = new Pool({ connectionString });
+  const PoolImpl = options.Pool ?? Pool;
+  const pool = new PoolImpl({ connectionString });
   const client = await pool.connect();
   const targetRole =
     options.targetRole !== undefined
@@ -217,18 +218,61 @@ export async function migrate(connectionString, migrationsDir, options = {}) {
   }
 }
 
-async function runCli() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error('Error: DATABASE_URL environment variable is required to run migrations.');
+export function resolveMigrationDatabaseUrl(env = process.env) {
+  const rawUrl = env.MIGRATION_DATABASE_URL?.trim();
+  if (!rawUrl) {
+    throw new Error(
+      'Migration configuration error: MIGRATION_DATABASE_URL environment variable is required (never falls back to DATABASE_URL).',
+    );
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(
+      'Migration configuration error: MIGRATION_DATABASE_URL is not a valid PostgreSQL connection URL.',
+    );
+  }
+
+  if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+    throw new Error(
+      'Migration configuration error: MIGRATION_DATABASE_URL must use the postgres:// or postgresql:// scheme.',
+    );
+  }
+
+  if (!parsed.hostname) {
+    throw new Error(
+      'Migration configuration error: MIGRATION_DATABASE_URL must include a target hostname.',
+    );
+  }
+
+  const dbName = parsed.pathname.replace(/^\/+/, '');
+  if (!dbName) {
+    throw new Error(
+      'Migration configuration error: MIGRATION_DATABASE_URL must specify a target database name.',
+    );
+  }
+
+  return rawUrl;
+}
+
+export async function runCli(env = process.env) {
+  let migrationDatabaseUrl;
+  try {
+    migrationDatabaseUrl = resolveMigrationDatabaseUrl(env);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(sanitizeErrorMessage(msg));
     process.exit(1);
+    return;
   }
 
   const migrationsDir = path.resolve(__dirname, '../packages/persistence/migrations');
   console.log(`Starting database migrations from: ${migrationsDir}`);
 
   try {
-    const report = await migrate(databaseUrl, migrationsDir);
+    const report = await migrate(migrationDatabaseUrl, migrationsDir);
     console.log(
       `Migrations finished. Applied: ${report.appliedCount}, Skipped: ${report.skippedCount}, Total: ${report.total}`,
     );

@@ -30,7 +30,11 @@ cp .env.example .env.local    # on Windows PowerShell: Copy-Item .env.example .e
 
 | Variable | Purpose | Secret? |
 |---|---|---|
-| `DATABASE_URL` | Postgres connection | yes |
+| `DATABASE_URL` | Application runtime connection for `@nimphy/web` (`nimphy_app_login` -> `SET ROLE nimphy_app`) | yes |
+| `MIGRATION_DATABASE_URL` | Migration runner connection for `pnpm db:migrate` (`nimphy_migrator_login` -> `SET ROLE nimphy_migrator`; never falls back to `DATABASE_URL`) | yes |
+| `DBA_DATABASE_URL` | Administrative PostgreSQL `SUPERUSER` connection for `pnpm db:bootstrap` and `pnpm db:finalize-rule-publisher` (never falls back to `DATABASE_URL`) | yes |
+| `NIMPHY_MIGRATOR_PASSWORD`, `NIMPHY_APP_PASSWORD`, `NIMPHY_PURGE_PASSWORD`, `NIMPHY_OPERATOR_PASSWORD` | Distinct >= 12-char passwords for the four service login principals during `pnpm db:bootstrap` | yes |
+| `NIMPHY_BOOTSTRAP_POLICY` | Optional bootstrap role-drift policy (`fail_closed` default \| `normalize`) | no |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk publishable key for Nimphy (ADR-011 Accepted) | no |
 | `CLERK_SECRET_KEY` | Clerk secret key for Nimphy (ADR-011 Accepted) | yes |
 | `CSRF_SECRET` | HMAC-SHA256 secret (≥32 chars) for signed double-submit CSRF cookies | yes |
@@ -73,11 +77,18 @@ cp .env.example .env.local    # on Windows PowerShell: Copy-Item .env.example .e
 ### Option A: Docker container (recommended for containerized workflows)
 ```bash
 docker run --name nimphy-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:16
-# Run cluster and database bootstrap once as admin (or run pnpm db:bootstrap with admin DATABASE_URL):
+# Provide DBA_DATABASE_URL and 4 distinct >= 12-char passwords for the service login principals:
+# export DBA_DATABASE_URL="postgresql://postgres:<admin-password>@localhost:5432/nimphy_dev"
+# export NIMPHY_MIGRATOR_PASSWORD="<distinct-secret>"
+# export NIMPHY_APP_PASSWORD="<distinct-secret>"
+# export NIMPHY_PURGE_PASSWORD="<distinct-secret>"
+# export NIMPHY_OPERATOR_PASSWORD="<distinct-secret>"
 pnpm db:bootstrap
-# Set DATABASE_URL in .env.local connecting as the migration login:
-# DATABASE_URL="postgresql://nimphy_migrator_login:migrator_pwd@localhost:5432/nimphy_dev"
+# Run forward-only migrations using MIGRATION_DATABASE_URL (nimphy_migrator_login):
+# export MIGRATION_DATABASE_URL="postgresql://nimphy_migrator_login:<migrator-secret>@localhost:5432/nimphy_dev"
 pnpm db:migrate
+# Set DATABASE_URL in .env.local for @nimphy/web runtime (nimphy_app_login):
+# DATABASE_URL="postgresql://nimphy_app_login:<app-secret>@localhost:5432/nimphy_dev"
 pnpm test:db
 ```
 
@@ -93,6 +104,8 @@ pnpm test:db
 Database setup, migration runner, and integration test suite were verified in STEP-010 (ADR-015). Database seeding (`pnpm db:seed:dev`) is deferred; synthetic Rule Packs (`TEST_*`) are loaded from `fixtures/rules/` in tests without requiring production seeds. Real Rule Packs are published by an explicit operator command after sourcing (OQ-006).
 
 ### Provisioning boundaries & database environments
+- **Bootstrap vs. Migration:** `pnpm db:bootstrap` (`scripts/db-bootstrap.mjs` → `packages/persistence/scripts/bootstrap.sql`) runs once per cluster/database using a `SUPERUSER` `DBA_DATABASE_URL` to provision cluster-wide roles/logins, audit role drift, and set per-database `public` schema ownership/privileges. `pnpm db:migrate` runs afterward using `MIGRATION_DATABASE_URL` (`nimphy_migrator_login` + `SET ROLE nimphy_migrator`, never falling back to `DATABASE_URL`) to apply forward-only schema migrations. `@nimphy/web` (`apps/web/lib/db/server-db.ts`) uses `DATABASE_URL` exclusively (`nimphy_app_login` + `SET ROLE nimphy_app`).
+- **Separate development and E2E databases:** Because PostgreSQL roles are cluster-wide while schema ownership and `CONNECT, CREATE ON DATABASE` grants are database-specific, you can provision separate databases (e.g., `nimphy_dev` and `nimphy_e2e`) on the same cluster by running `pnpm db:bootstrap` against each database's `DBA_DATABASE_URL`, followed by `pnpm db:migrate` against each database's `MIGRATION_DATABASE_URL`. Ordinary `pnpm dev` continues to use `DATABASE_URL` pointing to `nimphy_dev` (`nimphy_app_login`). For `pnpm test:e2e`, `playwright.config.ts` (via `tests/e2e/playwright-env.ts`) requires `E2E_DATABASE_URL` pointing specifically to `nimphy_e2e` (`nimphy_app_login`), rejects missing `E2E_DATABASE_URL` or URLs targeting `nimphy_dev` (preventing silent fallback to `.env.local`'s `DATABASE_URL`), and injects `E2E_DATABASE_URL` as `DATABASE_URL` into its managed `@nimphy/web` `webServer` on port `3100` (`reuseExistingServer: false`). `E2E_BASE_URL` only identifies an external HTTP application URL (disabling the managed `webServer`) and does not inject `E2E_DATABASE_URL` into that external server, so the external server's database configuration must independently target `nimphy_e2e`. On Windows PowerShell, set `$env:E2E_DATABASE_URL = "postgresql://nimphy_app_login:<app-secret>@localhost:5432/nimphy_e2e"` before running `pnpm test:e2e`.
 - **Persistent Nimphy development database:** Not yet provisioned (no persistent local development database has been manually provisioned).
 - **PostgreSQL integration-test database (`pnpm test:db`):** Managed by `scripts/run-db-tests.mjs` and `tests/db/test-helper.ts` (`vitest.db.config.ts`, sequential execution). When `DATABASE_URL` is unset, `run-db-tests.mjs` initializes and starts an ephemeral temporary PostgreSQL cluster on port `5433` in `os.tmpdir()` using local `initdb`/`pg_ctl`, then stops and deletes it afterward. When `DATABASE_URL` is set, it connects to that externally provisioned PostgreSQL instance. In both modes, `createIsolatedTestDb` creates an isolated temporary database (`nimphy_test_<prefix>_<timestamp>_<hex>`), bootstraps roles and ownership, runs migrations/tests, and drops the temporary database on teardown.
 - **Future fresh Nimphy database:** Must follow the documented bootstrap and migration sequence (`pnpm db:bootstrap` followed by `pnpm db:migrate`).

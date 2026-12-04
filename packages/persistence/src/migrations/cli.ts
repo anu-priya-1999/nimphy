@@ -3,13 +3,19 @@ import { createDatabasePool, sanitizeErrorMessage } from '../db/pool';
 import { runMigrations } from './runner';
 
 export async function runCli(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error('Error: DATABASE_URL environment variable is required to run migrations.');
+  const migrationDatabaseUrl = process.env.MIGRATION_DATABASE_URL?.trim();
+  if (!migrationDatabaseUrl) {
+    console.error(
+      'Error: MIGRATION_DATABASE_URL environment variable is required to run migrations (never falls back to DATABASE_URL).',
+    );
     process.exit(1);
+    return;
   }
 
-  const pool = createDatabasePool({ connectionString: databaseUrl });
+  const pool = createDatabasePool({
+    connectionString: migrationDatabaseUrl,
+    role: process.env.MIGRATION_ROLE ?? 'nimphy_migrator',
+  });
   const migrationsDir = path.resolve(__dirname, '../../migrations');
 
   console.log(`Starting database migrations from: ${migrationsDir}`);
