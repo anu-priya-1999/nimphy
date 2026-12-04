@@ -137,9 +137,34 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate ephemeral CI database credentials
+        run: |
+          node -e '
+            const crypto = require("node:crypto");
+            const fs = require("node:fs");
+            const vars = [
+              "NIMPHY_MIGRATOR_PASSWORD",
+              "NIMPHY_APP_PASSWORD",
+              "NIMPHY_PURGE_PASSWORD",
+              "NIMPHY_OPERATOR_PASSWORD",
+            ];
+            const seen = new Set();
+            const lines = [];
+            for (const name of vars) {
+              let value;
+              do {
+                value = crypto.randomBytes(32).toString("hex");
+              } while (seen.has(value));
+              seen.add(value);
+              process.stdout.write(`::add-mask::${value}\n`);
+              lines.push(`${name}=${value}`);
+            }
+            fs.appendFileSync(process.env.GITHUB_ENV, `${lines.join("\n")}\n`);
+          '
+
       - name: Bootstrap PostgreSQL 16 cluster and database
         env:
-          DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test
+          DBA_DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test
         run: pnpm db:bootstrap
 
       - name: Run database migrations on empty PostgreSQL 16 database
