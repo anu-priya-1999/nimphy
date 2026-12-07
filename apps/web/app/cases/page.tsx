@@ -1,6 +1,9 @@
+import type { UserId } from '@nimphy/domain';
 import { createPgCaseRepository } from '@nimphy/persistence';
+import { Suspense } from 'react';
 import { CaseListView, type CaseStatusFilter } from '@/components/cases/case-list-view';
 import { AppShell } from '@/components/shell';
+import { LoadingState } from '@/components/states';
 import { ApiProblemError } from '@/lib/api/errors';
 import { requirePageUser } from '@/lib/auth/guards';
 import { listCasesUseCase, type BusinessCaseDto } from '@/lib/cases/use-cases';
@@ -28,10 +31,13 @@ function toUrlSearchParams(
   return params;
 }
 
-export default async function CasesPage({ searchParams }: CasesPageProps) {
-  const user = await requirePageUser({ redirectTo: '/cases' });
-  const resolvedParams = searchParams ? await searchParams : undefined;
-
+async function CasesListContent({
+  userId,
+  resolvedParams,
+}: {
+  readonly userId: UserId;
+  readonly resolvedParams: Record<string, string | string[] | undefined> | undefined;
+}) {
   let initialItems: readonly BusinessCaseDto[] = [];
   let initialNextCursor: string | null = null;
   let initialStatus: CaseStatusFilter = 'all';
@@ -44,7 +50,7 @@ export default async function CasesPage({ searchParams }: CasesPageProps) {
     const result = await listCasesUseCase(
       { caseRepo },
       {
-        userId: user.id,
+        userId,
         limit: query.limit,
         cursor: query.cursor,
         status: query.status,
@@ -61,14 +67,25 @@ export default async function CasesPage({ searchParams }: CasesPageProps) {
   }
 
   return (
+    <CaseListView
+      initialItems={initialItems}
+      initialNextCursor={initialNextCursor}
+      initialStatus={initialStatus}
+      initialError={initialError}
+    />
+  );
+}
+
+export default async function CasesPage({ searchParams }: CasesPageProps) {
+  const user = await requirePageUser({ redirectTo: '/cases' });
+  const resolvedParams = searchParams ? await searchParams : undefined;
+
+  return (
     <AppShell>
       <section className="py-4 sm:py-6">
-        <CaseListView
-          initialItems={initialItems}
-          initialNextCursor={initialNextCursor}
-          initialStatus={initialStatus}
-          initialError={initialError}
-        />
+        <Suspense fallback={<LoadingState label="Loading your business cases..." />}>
+          <CasesListContent userId={user.id} resolvedParams={resolvedParams} />
+        </Suspense>
       </section>
     </AppShell>
   );

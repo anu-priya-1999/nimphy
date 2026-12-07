@@ -73,6 +73,27 @@ export interface ValidatedSaveRevisionInput {
   readonly inputs: ValidatedCaseInputsDto;
 }
 
+export const EVIDENCE_KINDS = ['quote', 'url', 'note', 'document_ref'] as const;
+export type EvidenceKindDto = (typeof EVIDENCE_KINDS)[number];
+
+export interface ValidatedAttachEvidenceInput {
+  readonly fieldPath: string | null;
+  readonly provenance: Provenance;
+  readonly kind: EvidenceKindDto;
+  readonly summary: string;
+  readonly sourceRef: string | null;
+  readonly capturedAt: string | null;
+}
+
+export interface EvidenceTargetField {
+  readonly fieldPath: string;
+  readonly label: string;
+  readonly provenance: Provenance;
+  readonly hasRevisionRefs: boolean;
+}
+
+const VALID_EVIDENCE_KINDS = new Set<EvidenceKindDto>(EVIDENCE_KINDS);
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VALID_UPDATABLE_STATUSES = new Set<UpdatableCaseStatus>(['active', 'archived']);
 const POSITIVE_DECIMAL_RE = /^(?:0\.[0-9]*[1-9][0-9]*|[1-9][0-9]*(?:\.[0-9]+)?)$/;
 const COST_VARIANCE_RE = /^-?\d+(?:\.\d+)?$/;
@@ -568,4 +589,182 @@ export function validateSaveRevisionBodyResult(
       },
     },
   };
+}
+
+export function isValidCalendarDateOnly(value: string): boolean {
+  const match = ISO_DATE_ONLY_RE.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+
+export function validateAttachEvidenceBodyResult(
+  body: Record<string, unknown>,
+): ValidationResult<ValidatedAttachEvidenceInput> {
+  const issues: FieldValidationIssue[] = [];
+  checkUnknownKeys(
+    body,
+    new Set(['fieldPath', 'provenance', 'kind', 'summary', 'sourceRef', 'capturedAt']),
+    '',
+    issues,
+  );
+
+  let fieldPath: string | null = null;
+  if (body.fieldPath !== undefined && body.fieldPath !== null) {
+    if (
+      typeof body.fieldPath !== 'string' ||
+      body.fieldPath.trim().length === 0 ||
+      body.fieldPath.length > 200
+    ) {
+      pushIssue(issues, 'fieldPath', 'fieldPath must be a non-empty string (<= 200) or null');
+    } else {
+      fieldPath = body.fieldPath.trim();
+    }
+  }
+
+  if (!isProvenance(body.provenance)) {
+    pushIssue(
+      issues,
+      'provenance',
+      'provenance must be one of user_input, official_fact, estimate, assumption',
+    );
+  }
+
+  if (typeof body.kind !== 'string' || !VALID_EVIDENCE_KINDS.has(body.kind as EvidenceKindDto)) {
+    pushIssue(issues, 'kind', 'kind must be one of quote, url, note, document_ref');
+  }
+
+  let summary = '';
+  if (typeof body.summary !== 'string') {
+    pushIssue(issues, 'summary', 'summary must be a string');
+  } else {
+    const trimmed = body.summary.trim();
+    if (trimmed.length < 1 || trimmed.length > 2000) {
+      pushIssue(issues, 'summary', 'summary must be between 1 and 2000 characters');
+    } else {
+      summary = trimmed;
+    }
+  }
+
+  let sourceRef: string | null = null;
+  if (body.sourceRef !== undefined && body.sourceRef !== null) {
+    if (typeof body.sourceRef !== 'string' || body.sourceRef.length > 2000) {
+      pushIssue(issues, 'sourceRef', 'sourceRef must be a string (<= 2000) or null');
+    } else {
+      sourceRef = body.sourceRef;
+    }
+  }
+
+  let capturedAt: string | null = null;
+  if (body.capturedAt !== undefined && body.capturedAt !== null) {
+    if (typeof body.capturedAt !== 'string' || !isValidCalendarDateOnly(body.capturedAt)) {
+      pushIssue(issues, 'capturedAt', 'capturedAt must be a valid YYYY-MM-DD date or null');
+    } else {
+      capturedAt = body.capturedAt;
+    }
+  }
+
+  if (issues.length > 0) {
+    return { ok: false, issues };
+  }
+
+  return {
+    ok: true,
+    value: {
+      fieldPath,
+      provenance: body.provenance as Provenance,
+      kind: body.kind as EvidenceKindDto,
+      summary,
+      sourceRef,
+      capturedAt,
+    },
+  };
+}
+
+export function hasFieldEvidence(
+  fieldPath: string,
+  field: ValidatedProvenancedMoneyDto,
+  attachedEvidence: readonly { readonly fieldPath: string | null }[],
+): boolean {
+  if (Array.isArray(field.evidenceRefs) && field.evidenceRefs.length > 0) {
+    return true;
+  }
+  return attachedEvidence.some((item) => item.fieldPath === fieldPath);
+}
+
+/**
+ * Computes field paths still missing evidence by combining immutable revision
+ * `evidenceRefs` with separately persisted `evidence_items.fieldPath` records.
+ */
+export function computeMissingEvidenceFields(
+  inputs: ValidatedCaseInputsDto,
+  attachedEvidence: readonly { readonly fieldPath: string | null }[],
+): readonly string[] {
+  const missing: string[] = [];
+
+  if (!hasFieldEvidence('listPrice', inputs.listPrice, attachedEvidence)) {
+    missing.push('listPrice');
+  }
+  if (
+    inputs.unitProductionCost &&
+    !hasFieldEvidence('unitProductionCost', inputs.unitProductionCost, attachedEvidence)
+  ) {
+    missing.push('unitProductionCost');
+  }
+  for (let i = 0; i < inputs.fixedCosts.length; i++) {
+    const cost = inputs.fixedCosts[i];
+    const path = `fixedCosts[${i}]`;
+    if (cost && !hasFieldEvidence(path, cost, attachedEvidence)) {
+      missing.push(path);
+    }
+  }
+
+  return missing;
+}
+
+/**
+ * Extracts all evidence-eligible input fields from a validated revision payload
+ * with human-readable labels for Evidence UI selectors and checklists.
+ */
+export function getEvidenceTargetFields(
+  inputs: ValidatedCaseInputsDto,
+): readonly EvidenceTargetField[] {
+  const fields: EvidenceTargetField[] = [
+    {
+      fieldPath: 'listPrice',
+      label: 'List price',
+      provenance: inputs.listPrice.provenance,
+      hasRevisionRefs:
+        Array.isArray(inputs.listPrice.evidenceRefs) && inputs.listPrice.evidenceRefs.length > 0,
+    },
+  ];
+
+  if (inputs.unitProductionCost) {
+    fields.push({
+      fieldPath: 'unitProductionCost',
+      label: 'Unit production cost',
+      provenance: inputs.unitProductionCost.provenance,
+      hasRevisionRefs:
+        Array.isArray(inputs.unitProductionCost.evidenceRefs) &&
+        inputs.unitProductionCost.evidenceRefs.length > 0,
+    });
+  }
+
+  for (let i = 0; i < inputs.fixedCosts.length; i++) {
+    const cost = inputs.fixedCosts[i];
+    if (cost) {
+      fields.push({
+        fieldPath: `fixedCosts[${i}]`,
+        label: `Fixed cost: ${cost.label}`,
+        provenance: cost.provenance,
+        hasRevisionRefs: Array.isArray(cost.evidenceRefs) && cost.evidenceRefs.length > 0,
+      });
+    }
+  }
+
+  return fields;
 }

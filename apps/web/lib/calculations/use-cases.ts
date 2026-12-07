@@ -29,7 +29,6 @@ import type {
   CalculationRunRuleRef,
   CalculationRunWithRulePack,
   CaseRepository,
-  EvidenceItemRecord,
   RulePackRecord,
   RulePackRepository,
 } from '@nimphy/persistence';
@@ -41,7 +40,8 @@ import {
   type RulePack,
 } from '@nimphy/rules';
 import { ApiProblemError } from '../api/errors';
-import type { ValidatedCaseInputsDto, ValidatedProvenancedMoneyDto } from '../cases/validation';
+import { computeMissingEvidenceFields } from '../cases/shared-validation';
+import type { ValidatedCaseInputsDto } from '../cases/validation';
 import type { ValidatedRunCalculationInput } from './validation';
 
 export interface CalculationUseCaseDeps {
@@ -132,43 +132,6 @@ function toRulePackEntity(record: RulePackRecord): RulePack {
     content: record.content,
     contentHash: record.contentHash,
   });
-}
-
-function hasFieldEvidence(
-  fieldPath: string,
-  field: ValidatedProvenancedMoneyDto,
-  attachedEvidence: readonly EvidenceItemRecord[],
-): boolean {
-  if (Array.isArray(field.evidenceRefs) && field.evidenceRefs.length > 0) {
-    return true;
-  }
-  return attachedEvidence.some((item) => item.fieldPath === fieldPath);
-}
-
-function computeMissingEvidenceFields(
-  inputs: ValidatedCaseInputsDto,
-  attachedEvidence: readonly EvidenceItemRecord[],
-): readonly string[] {
-  const missing: string[] = [];
-
-  if (!hasFieldEvidence('listPrice', inputs.listPrice, attachedEvidence)) {
-    missing.push('listPrice');
-  }
-  if (
-    inputs.unitProductionCost &&
-    !hasFieldEvidence('unitProductionCost', inputs.unitProductionCost, attachedEvidence)
-  ) {
-    missing.push('unitProductionCost');
-  }
-  for (let i = 0; i < inputs.fixedCosts.length; i++) {
-    const cost = inputs.fixedCosts[i];
-    const path = `fixedCosts[${i}]`;
-    if (cost && !hasFieldEvidence(path, cost, attachedEvidence)) {
-      missing.push(path);
-    }
-  }
-
-  return missing;
 }
 
 function computeFixedCostTotal(inputs: ValidatedCaseInputsDto): Money {

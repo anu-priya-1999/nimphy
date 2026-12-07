@@ -197,6 +197,15 @@ export function CaseInputsForm({
             >
               ← Back to cases
             </Link>
+            <span aria-hidden="true" className="text-xs text-foreground-subtle">
+              /
+            </span>
+            <Link
+              href={`/cases/${caseId}/evidence`}
+              className="text-xs font-medium text-foreground-muted hover:text-foreground hover:underline"
+            >
+              Evidence
+            </Link>
             <Badge variant={caseStatus === 'active' ? 'success' : 'neutral'}>{caseStatus}</Badge>
             {revisionMeta ? (
               <Badge variant="info">Revision #{revisionMeta.revisionNo}</Badge>

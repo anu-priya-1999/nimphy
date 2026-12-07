@@ -1,11 +1,14 @@
-import { isProvenance, parseCaseId, type CaseId, type Provenance } from '@nimphy/domain';
-import type { EvidenceKind, ListCasesCursor, UpdatableCaseStatus } from '@nimphy/persistence';
+import { parseCaseId, type CaseId } from '@nimphy/domain';
+import type { ListCasesCursor, UpdatableCaseStatus } from '@nimphy/persistence';
 import { ApiProblemError, type FieldValidationIssue } from '../api/errors';
 import {
   isPlainObject,
+  validateAttachEvidenceBodyResult,
   validateCreateCaseBodyResult,
   validateSaveRevisionBodyResult,
   validateUpdateCaseBodyResult,
+  type EvidenceKindDto,
+  type ValidatedAttachEvidenceInput,
   type ValidatedCaseConceptDto,
   type ValidatedCaseInputsDto,
   type ValidatedCreateCaseInput,
@@ -19,6 +22,8 @@ import {
 } from './shared-validation';
 
 export type {
+  EvidenceKindDto,
+  ValidatedAttachEvidenceInput,
   ValidatedCaseConceptDto,
   ValidatedCaseInputsDto,
   ValidatedCreateCaseInput,
@@ -30,23 +35,12 @@ export type {
   ValidatedUpdateCaseInput,
 };
 
-const VALID_EVIDENCE_KINDS = new Set<EvidenceKind>(['quote', 'url', 'note', 'document_ref']);
 const VALID_UPDATABLE_STATUSES = new Set<UpdatableCaseStatus>(['active', 'archived']);
-const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export interface ValidatedListCasesQuery {
   readonly limit: number;
   readonly cursor: ListCasesCursor | null;
   readonly status?: UpdatableCaseStatus;
-}
-
-export interface ValidatedAttachEvidenceInput {
-  readonly fieldPath: string | null;
-  readonly provenance: Provenance;
-  readonly kind: EvidenceKind;
-  readonly summary: string;
-  readonly sourceRef: string | null;
-  readonly capturedAt: string | null;
 }
 
 function unwrapValidationResult<T>(result: ValidationResult<T>): T {
@@ -66,31 +60,6 @@ function throwIfIssues(issues: FieldValidationIssue[]): void {
   if (issues.length > 0) {
     throw new ApiProblemError('ERR-VAL-001', 'Validation failed', { errors: issues });
   }
-}
-
-function checkUnknownKeys(
-  obj: Record<string, unknown>,
-  allowedKeys: ReadonlySet<string>,
-  basePath: string,
-  issues: FieldValidationIssue[],
-): void {
-  for (const key of Object.keys(obj)) {
-    if (!allowedKeys.has(key)) {
-      const path = basePath ? `${basePath}.${key}` : key;
-      pushIssue(issues, path, `Unknown field "${key}" is not allowed`);
-    }
-  }
-}
-
-function isValidCalendarDateOnly(value: string): boolean {
-  const match = ISO_DATE_ONLY_RE.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const dt = new Date(Date.UTC(year, month - 1, day));
-  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
 }
 
 export function parseCaseIdParam(raw: string): CaseId {
@@ -221,78 +190,7 @@ export function validateSaveRevisionBody(
 export function validateAttachEvidenceBody(
   body: Record<string, unknown>,
 ): ValidatedAttachEvidenceInput {
-  const issues: FieldValidationIssue[] = [];
-  checkUnknownKeys(
-    body,
-    new Set(['fieldPath', 'provenance', 'kind', 'summary', 'sourceRef', 'capturedAt']),
-    '',
-    issues,
-  );
-
-  let fieldPath: string | null = null;
-  if (body.fieldPath !== undefined && body.fieldPath !== null) {
-    if (
-      typeof body.fieldPath !== 'string' ||
-      body.fieldPath.trim().length === 0 ||
-      body.fieldPath.length > 200
-    ) {
-      pushIssue(issues, 'fieldPath', 'fieldPath must be a non-empty string (<= 200) or null');
-    } else {
-      fieldPath = body.fieldPath.trim();
-    }
-  }
-
-  if (!isProvenance(body.provenance)) {
-    pushIssue(
-      issues,
-      'provenance',
-      'provenance must be one of user_input, official_fact, estimate, assumption',
-    );
-  }
-
-  if (typeof body.kind !== 'string' || !VALID_EVIDENCE_KINDS.has(body.kind as EvidenceKind)) {
-    pushIssue(issues, 'kind', 'kind must be one of quote, url, note, document_ref');
-  }
-
-  let summary = '';
-  if (typeof body.summary !== 'string') {
-    pushIssue(issues, 'summary', 'summary must be a string');
-  } else {
-    const trimmed = body.summary.trim();
-    if (trimmed.length < 1 || trimmed.length > 2000) {
-      pushIssue(issues, 'summary', 'summary must be between 1 and 2000 characters');
-    } else {
-      summary = trimmed;
-    }
-  }
-
-  let sourceRef: string | null = null;
-  if (body.sourceRef !== undefined && body.sourceRef !== null) {
-    if (typeof body.sourceRef !== 'string' || body.sourceRef.length > 2000) {
-      pushIssue(issues, 'sourceRef', 'sourceRef must be a string (<= 2000) or null');
-    } else {
-      sourceRef = body.sourceRef;
-    }
-  }
-
-  let capturedAt: string | null = null;
-  if (body.capturedAt !== undefined && body.capturedAt !== null) {
-    if (typeof body.capturedAt !== 'string' || !isValidCalendarDateOnly(body.capturedAt)) {
-      pushIssue(issues, 'capturedAt', 'capturedAt must be a valid YYYY-MM-DD date or null');
-    } else {
-      capturedAt = body.capturedAt;
-    }
-  }
-
-  throwIfIssues(issues);
-  return {
-    fieldPath,
-    provenance: body.provenance as Provenance,
-    kind: body.kind as EvidenceKind,
-    summary,
-    sourceRef,
-    capturedAt,
-  };
+  return unwrapValidationResult(validateAttachEvidenceBodyResult(body));
 }
 
 export function validateAcknowledgePaidLossParam(raw: string | null): boolean {

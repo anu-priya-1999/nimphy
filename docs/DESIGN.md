@@ -8,10 +8,10 @@ This document is the living record of the system state, architecture decisions, 
 
 - **Architecture Package Version:** 0.4.0
 - **Current Phase:** Phase 3 (Product Surface — Calc Flow)
-- **Current Step:** STEP-016 (Case List/Create and Input Form) — **Implemented — Awaiting Formal Owner Review** (2026-11-30)
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**): authenticated `/cases`, `/cases/new`, and `/cases/[id]/inputs` routes with `requirePageUser` and 404 ownership guards, signed-in `/cases` navigation in `AppHeader`, browser-safe shared validation (`apps/web/lib/cases/shared-validation.ts`) reused by both client and server, locale-aware zero-float money and percentage parsers (`apps/web/lib/forms/`), typed browser API client with CSRF and idempotency (`apps/web/lib/api/client.ts`), base-scenario price synchronization, currency-switch clearing without silent conversion, `evidenceRefs` preservation, and Playwright E2E configuration (`playwright.config.ts`, `tests/e2e/case-flow.spec.ts`).
+- **Current Step:** STEP-017 (Evidence UI) — **Implemented — Awaiting Formal Owner Review** (2026-12-06)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**). STEP-017 implemented on 2026-12-06 (**Implemented — Awaiting Formal Owner Review**): authenticated `/cases/[id]/evidence` route with `requirePageUser` and 404 ownership/`pending_deletion` guards, shared browser-safe evidence validation (`validateAttachEvidenceBodyResult`) and combined missing-evidence computation (`computeMissingEvidenceFields`, `getEvidenceTargetFields`) exported from `apps/web/lib/cases/shared-validation.ts` and reused by `validation.ts` and `calculations/use-cases.ts`, typed browser API client (`getRevisionApi`, `attachEvidenceApi` in `apps/web/lib/api/client.ts`) with CSRF and `Idempotency-Key`, `MissingEvidenceList` (`apps/web/components/domain/missing-evidence-list.tsx`), `CaseEvidenceView` (`apps/web/components/cases/case-evidence-view.tsx`) rendering untrusted `sourceRef` and `summary` strictly as plain text, and Playwright E2E coverage (`tests/e2e/evidence-flow.spec.ts`).
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-017 (Evidence UI) — strictly unauthorized until explicit written authorization from the repository owner.
+- **Next Proposed Step:** STEP-018 (Results UI) — strictly unauthorized until explicit written authorization from the repository owner.
 
 ---
 
@@ -922,7 +922,7 @@ nimphy/
 
 ## 20. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
 
-**STEP-017: Evidence UI (Proposed — Strictly Unauthorized)**
+**STEP-018: Results UI (Proposed — Strictly Unauthorized)**
 
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
@@ -932,8 +932,9 @@ nimphy/
   - **STEP-014 — Structured Logging and Audit Mapper Hardening** (Accepted / Complete — 2026-11-29)
   - **STEP-015 — UI Shell & Design Tokens** (Accepted / Complete — 2026-11-30)
   - **STEP-016 — Case List/Create and Input Form** (Implemented — Awaiting Formal Owner Review)
-  - **STEP-017 — Evidence UI** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-017 until STEP-017 is explicitly authorized by the repository owner.
+  - **STEP-017 — Evidence UI** (Implemented — Awaiting Formal Owner Review)
+  - **STEP-018 — Results UI** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-018 until STEP-018 is explicitly authorized by the repository owner.
 
 ---
 
@@ -966,3 +967,19 @@ nimphy/
   - **Non-Blocking Windows Investigation:** A historical Windows-specific Node/`libuv` `UV_HANDLE_CLOSING` assertion was observed during Playwright process exit under Node `24.18.0`. After upgrading the local runtime to Node `24.23.0`, the issue was not reproduced in the subsequent full Playwright E2E run (3/3 passing); it remains recorded as a non-reproduced historical issue rather than a universally fixed defect.
   - `.github/workflows/ci.yml` passes `MIGRATION_DATABASE_URL` using `nimphy_migrator_login` and the ephemeral `NIMPHY_MIGRATOR_PASSWORD` (transferred via `GITHUB_ENV` and masked with `::add-mask::`) to `pnpm db:migrate`, keeps `DBA_DATABASE_URL` for `pnpm db:bootstrap` and `pnpm db:finalize-rule-publisher`, and keeps `DATABASE_URL` for `pnpm test:db`.
   - `.env.example` documents illustrative placeholders for `DATABASE_URL` (`nimphy_app_login` → `nimphy_dev`), `E2E_DATABASE_URL` (`nimphy_app_login` → `nimphy_e2e`), `MIGRATION_DATABASE_URL` (`nimphy_migrator_login`), and `DBA_DATABASE_URL` (`postgres`), removing `postgres:dev` from the application connection example.
+
+---
+
+## 23. STEP-017 — Evidence UI (Implemented — Awaiting Formal Owner Review)
+
+1. **Authenticated Evidence Route (`apps/web/app/cases/[id]/evidence/page.tsx`):**
+   - Server component enforcing `requirePageUser({ redirectTo: '/cases/${id}/evidence' })`, `parseCaseId`, `getCaseUseCase`, and `getRevisionUseCase` for the latest revision, mapping `ERR-RES-001` (non-owned or `pending_deletion` cases) and malformed IDs to Next.js `notFound()` (HTTP 404).
+2. **Shared Validation & Combined Missing-Evidence Calculation (`apps/web/lib/cases/shared-validation.ts`):**
+   - Consolidated `validateAttachEvidenceBodyResult`, `isValidCalendarDateOnly`, `EVIDENCE_KINDS`, `computeMissingEvidenceFields`, and `getEvidenceTargetFields` in browser-safe `shared-validation.ts`.
+   - `apps/web/lib/cases/validation.ts` delegates `validateAttachEvidenceBody` to `validateAttachEvidenceBodyResult` for exact client/server validation parity.
+   - `apps/web/lib/calculations/use-cases.ts` reuses `computeMissingEvidenceFields` instead of maintaining a private duplicate, ensuring calculation runs and the Evidence UI apply identical missing-evidence semantics across both immutable revision `evidenceRefs` and separately persisted `evidence_items.fieldPath` rows.
+3. **Browser API Client & Evidence Components (`apps/web/lib/api/client.ts`, `apps/web/components/domain/missing-evidence-list.tsx`, `apps/web/components/cases/case-evidence-view.tsx`):**
+   - Added `getRevisionApi` (`EP-007`: `GET /api/v1/cases/{caseId}/revisions/{n}`) and `attachEvidenceApi` (`EP-008`: `POST /api/v1/cases/{caseId}/revisions/{n}/evidence`) with CSRF token and `Idempotency-Key` support via `IdempotencyIntentManager`.
+   - `MissingEvidenceList` displays tracked input fields (`listPrice`, `unitProductionCost`, `fixedCosts[i]`) with human-readable labels, `ProvenanceBadge`, coverage source (`Revision reference` and/or attached item count), and quick-select attachment buttons.
+   - `CaseEvidenceView` renders attached evidence metadata and provenance, handles empty/loading/success/error/unauthorized states, and renders untrusted `sourceRef` and `summary` strictly as plain text without HTML injection, `dangerouslySetInnerHTML`, unsafe `<a>` links, or server-side URL fetching.
+   - Added `/cases/[id]/evidence` navigation links in `CaseListView` and `CaseInputsForm`.

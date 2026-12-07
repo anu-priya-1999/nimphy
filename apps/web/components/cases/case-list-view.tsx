@@ -267,6 +267,12 @@ export function CaseListView({
                         >
                           Edit inputs
                         </Link>
+                        <Link
+                          href={`/cases/${item.id}/evidence`}
+                          className="inline-flex h-8 items-center justify-center rounded-sm border border-border-strong bg-surface px-3 text-xs font-medium text-secondary-foreground shadow-sm transition-colors hover:bg-secondary-hover"
+                        >
+                          Evidence
+                        </Link>
                         {item.status === 'active' || item.status === 'archived' ? (
                           <Button
                             variant="ghost"

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiClientError, createCaseApi, IdempotencyIntentManager, saveRevisionApi } from './client';
+import {
+  ApiClientError,
+  attachEvidenceApi,
+  createCaseApi,
+  getRevisionApi,
+  IdempotencyIntentManager,
+  saveRevisionApi,
+} from './client';
 
 describe('Browser API Client', () => {
   afterEach(() => {
@@ -126,5 +133,82 @@ describe('Browser API Client', () => {
       expect(caught.fieldErrors).toHaveLength(1);
       expect(caught.fieldErrors[0]?.path).toBe('inputs.marketplace');
     }
+  });
+
+  it('fetches revision with evidence items via getRevisionApi and attaches evidence with CSRF + Idempotency-Key', async () => {
+    const fetchMock = vi
+      .fn()
+      // 1. GET revision
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            revisionId: '22222222-2222-4222-8222-222222222222',
+            caseId: '11111111-1111-4111-8111-111111111111',
+            revisionNo: 1,
+            inputsSchemaVersion: 1,
+            inputs: {},
+            inputsHash: 'hash-1',
+            createdAt: '2026-11-30T00:00:00.000Z',
+            evidenceItems: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      // 2. GET csrf token
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ csrfToken: 'csrf-ev-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      // 3. POST attachEvidence
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: '33333333-3333-4333-8333-333333333333',
+            revisionId: '22222222-2222-4222-8222-222222222222',
+            fieldPath: 'listPrice',
+            provenance: 'official_fact',
+            kind: 'url',
+            summary: 'KDP rate table',
+            sourceRef: 'https://kdp.amazon.com/rates',
+            capturedAt: '2026-11-30',
+            createdAt: '2026-11-30T00:01:00.000Z',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const rev = await getRevisionApi('11111111-1111-4111-8111-111111111111', 1);
+    expect(rev.revisionNo).toBe(1);
+    expect(rev.evidenceItems).toEqual([]);
+
+    const created = await attachEvidenceApi(
+      '11111111-1111-4111-8111-111111111111',
+      1,
+      {
+        fieldPath: 'listPrice',
+        provenance: 'official_fact',
+        kind: 'url',
+        summary: 'KDP rate table',
+        sourceRef: 'https://kdp.amazon.com/rates',
+        capturedAt: '2026-11-30',
+      },
+      { idempotencyKey: 'ev-idem-1' },
+    );
+    expect(created.fieldPath).toBe('listPrice');
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      '/api/v1/cases/11111111-1111-4111-8111-111111111111/revisions/1/evidence',
+    );
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: expect.objectContaining({
+        'Content-Type': 'application/json',
+        'x-csrf-token': 'csrf-ev-1',
+        'idempotency-key': 'ev-idem-1',
+      }),
+    });
   });
 });

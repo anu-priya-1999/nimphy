@@ -2,8 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiProblemError } from '../api/errors';
-import { validateSaveRevisionBodyResult } from './shared-validation';
-import { validateSaveRevisionBody } from './validation';
+import {
+  computeMissingEvidenceFields,
+  getEvidenceTargetFields,
+  validateAttachEvidenceBodyResult,
+  validateSaveRevisionBodyResult,
+} from './shared-validation';
+import { validateAttachEvidenceBody, validateSaveRevisionBody } from './validation';
 
 function validPayload() {
   return {
@@ -127,5 +132,123 @@ describe('Client/Server Validation Parity', () => {
         expect(caught.errors).toEqual(clientResult.issues);
       }
     }
+  });
+
+  it('validates attachEvidence payloads identically on client and server', () => {
+    const validBodies: Record<string, unknown>[] = [
+      {
+        provenance: 'official_fact',
+        kind: 'url',
+        summary: 'Verified KDP royalty rate card.',
+      },
+      {
+        fieldPath: 'listPrice',
+        provenance: 'estimate',
+        kind: 'quote',
+        summary: '  Comparable paperback titles sell between $14.99 and $16.99.  ',
+        sourceRef: 'https://example.com/benchmark',
+        capturedAt: '2026-11-30',
+      },
+    ];
+
+    for (const body of validBodies) {
+      const clientResult = validateAttachEvidenceBodyResult(body);
+      expect(clientResult.ok).toBe(true);
+      const serverResult = validateAttachEvidenceBody(body);
+      if (clientResult.ok) {
+        expect(clientResult.value).toEqual(serverResult);
+      }
+    }
+
+    const invalidBodies: Record<string, unknown>[] = [
+      {
+        provenance: 'bad_prov',
+        kind: 'note',
+        summary: 'Valid summary',
+      },
+      {
+        provenance: 'user_input',
+        kind: 'video',
+        summary: 'Valid summary',
+      },
+      {
+        provenance: 'user_input',
+        kind: 'note',
+        summary: '   ',
+      },
+      {
+        provenance: 'user_input',
+        kind: 'note',
+        summary: 'Valid summary',
+        capturedAt: '2026-02-30',
+      },
+      {
+        provenance: 'user_input',
+        kind: 'note',
+        summary: 'Valid summary',
+        unexpectedField: true,
+      },
+    ];
+
+    for (const body of invalidBodies) {
+      const clientResult = validateAttachEvidenceBodyResult(body);
+      expect(clientResult.ok).toBe(false);
+
+      let caught: unknown;
+      try {
+        validateAttachEvidenceBody(body);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(ApiProblemError);
+      if (!clientResult.ok && caught instanceof ApiProblemError) {
+        expect(caught.errors).toEqual(clientResult.issues);
+      }
+    }
+  });
+
+  it('computes missing evidence across immutable revision evidenceRefs and attached evidenceItems', () => {
+    const base = validateSaveRevisionBody(validPayload()).inputs;
+    // listPrice has evidenceRefs: ['ev-1'], unitProductionCost has none, fixedCosts[0] has evidenceRefs: ['ev-2']
+    expect(computeMissingEvidenceFields(base, [])).toEqual(['unitProductionCost']);
+
+    // General evidence (fieldPath: null) does not satisfy field-specific missing evidence
+    expect(computeMissingEvidenceFields(base, [{ fieldPath: null }])).toEqual([
+      'unitProductionCost',
+    ]);
+
+    // Attaching evidence for unitProductionCost resolves it without mutating base inputs
+    expect(computeMissingEvidenceFields(base, [{ fieldPath: 'unitProductionCost' }])).toEqual([]);
+
+    // When revision has no evidenceRefs at all, all three fields are missing until attached
+    const noRefsInputs = {
+      ...base,
+      listPrice: { value: base.listPrice.value, provenance: base.listPrice.provenance },
+      fixedCosts: [
+        {
+          label: 'Editing',
+          value: { amountMinor: 90000, currency: 'USD' as const },
+          provenance: 'official_fact' as const,
+        },
+      ],
+    };
+    expect(computeMissingEvidenceFields(noRefsInputs, [])).toEqual([
+      'listPrice',
+      'unitProductionCost',
+      'fixedCosts[0]',
+    ]);
+    expect(
+      computeMissingEvidenceFields(noRefsInputs, [
+        { fieldPath: 'listPrice' },
+        { fieldPath: 'fixedCosts[0]' },
+      ]),
+    ).toEqual(['unitProductionCost']);
+
+    expect(getEvidenceTargetFields(base).map((f) => f.fieldPath)).toEqual([
+      'listPrice',
+      'unitProductionCost',
+      'fixedCosts[0]',
+    ]);
   });
 });

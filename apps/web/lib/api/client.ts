@@ -1,6 +1,8 @@
 import type {
+  EvidenceKindDto,
   FieldValidationIssue,
   UpdatableCaseStatus,
+  ValidatedAttachEvidenceInput,
   ValidatedCreateCaseInput,
   ValidatedSaveRevisionInput,
   ValidatedUpdateCaseInput,
@@ -55,6 +57,29 @@ export interface SaveRevisionClientDto {
   readonly revisionNo: number;
   readonly inputsHash: string;
   readonly warnings: readonly RevisionWarningClientDto[];
+}
+
+export interface EvidenceItemClientDto {
+  readonly id: string;
+  readonly revisionId: string;
+  readonly fieldPath: string | null;
+  readonly provenance: string;
+  readonly kind: EvidenceKindDto;
+  readonly summary: string;
+  readonly sourceRef: string | null;
+  readonly capturedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface GetRevisionClientDto {
+  readonly revisionId: string;
+  readonly caseId: string;
+  readonly revisionNo: number;
+  readonly inputsSchemaVersion: number;
+  readonly inputs: Record<string, unknown>;
+  readonly inputsHash: string;
+  readonly createdAt: string;
+  readonly evidenceItems: readonly EvidenceItemClientDto[];
 }
 
 const CSRF_ENDPOINT = '/api/auth/csrf';
@@ -264,6 +289,37 @@ export async function saveRevisionApi(
 ): Promise<SaveRevisionClientDto> {
   return requestJson<SaveRevisionClientDto>(
     `/api/v1/cases/${encodeURIComponent(caseId)}/revisions`,
+    {
+      method: 'POST',
+      body: input,
+      idempotencyKey: options?.idempotencyKey,
+      signal: options?.signal,
+    },
+  );
+}
+
+export async function getRevisionApi(
+  caseId: string,
+  revisionNo: number,
+  options?: { readonly signal?: AbortSignal },
+): Promise<GetRevisionClientDto> {
+  return requestJson<GetRevisionClientDto>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/revisions/${revisionNo}`,
+    {
+      method: 'GET',
+      signal: options?.signal,
+    },
+  );
+}
+
+export async function attachEvidenceApi(
+  caseId: string,
+  revisionNo: number,
+  input: ValidatedAttachEvidenceInput,
+  options?: { readonly idempotencyKey?: string; readonly signal?: AbortSignal },
+): Promise<EvidenceItemClientDto> {
+  return requestJson<EvidenceItemClientDto>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/revisions/${revisionNo}/evidence`,
     {
       method: 'POST',
       body: input,
