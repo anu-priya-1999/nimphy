@@ -28,8 +28,10 @@ import {
   buildAndValidateSaveRevisionPayload,
   caseInputsReducer,
   createInitialCaseInputsState,
+  isCaseInputsDirty,
   PROVENANCE_LABELS,
 } from './case-inputs-state';
+import { RunCalculationPanel } from './run-calculation-panel';
 
 export interface CaseInputsFormProps {
   readonly caseId: string;
@@ -884,6 +886,13 @@ export function CaseInputsForm({
           </Button>
         </div>
       </form>
+
+      <RunCalculationPanel
+        caseId={caseId}
+        revisionNo={revisionMeta?.revisionNo ?? null}
+        currency={state.currency}
+        hasUnsavedChanges={isCaseInputsDirty(state)}
+      />
     </div>
   );
 }

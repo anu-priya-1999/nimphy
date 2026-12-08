@@ -8,10 +8,10 @@ This document is the living record of the system state, architecture decisions, 
 
 - **Architecture Package Version:** 0.4.0
 - **Current Phase:** Phase 3 (Product Surface — Calc Flow)
-- **Current Step:** STEP-017 (Evidence UI) — **Implemented — Awaiting Formal Owner Review** (2026-12-06)
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**). STEP-017 implemented on 2026-12-06 (**Implemented — Awaiting Formal Owner Review**): authenticated `/cases/[id]/evidence` route with `requirePageUser` and 404 ownership/`pending_deletion` guards, shared browser-safe evidence validation (`validateAttachEvidenceBodyResult`) and combined missing-evidence computation (`computeMissingEvidenceFields`, `getEvidenceTargetFields`) exported from `apps/web/lib/cases/shared-validation.ts` and reused by `validation.ts` and `calculations/use-cases.ts`, typed browser API client (`getRevisionApi`, `attachEvidenceApi` in `apps/web/lib/api/client.ts`) with CSRF and `Idempotency-Key`, `MissingEvidenceList` (`apps/web/components/domain/missing-evidence-list.tsx`), `CaseEvidenceView` (`apps/web/components/cases/case-evidence-view.tsx`) rendering untrusted `sourceRef` and `summary` strictly as plain text, and Playwright E2E coverage (`tests/e2e/evidence-flow.spec.ts`).
+- **Current Step:** STEP-018 (Results UI) — **Implemented — Awaiting Formal Owner Review** (2026-12-07)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**). STEP-017 implemented on 2026-12-06 (**Implemented — Awaiting Formal Owner Review**). STEP-018 implemented on 2026-12-07 (**Implemented — Awaiting Formal Owner Review**): authenticated `/cases/[id]/runs/[runId]` results route with `requirePageUser`, 404 ownership/`pending_deletion` and case-to-run membership guards, `RunCalculationPanel` integrated into `CaseInputsForm` calling EP-009 with strict client-side `validateRunCalculationRequestBody` parity, typed browser API methods (`runCalculationApi`, `getCalculationRunApi`, `getRulePackApi`), `ScenarioTable` (responsive mobile tabs + desktop table + monotonic ordering indicators), `BreakEvenCard` (reachable + `ZERO_CONTRIBUTION`/`NEGATIVE_CONTRIBUTION` without fabricated zeros), `SensitivityChart` (server-ranked diverging SVG bars + accessible table alternative), `TraceViewer` (lazy-loaded via EP-010 `?include=trace`), `RulePackChip` (immutable `ruleRef` + optional EP-014 metadata), `CaseResultsView`, unit/component/axe-core tests, and Playwright E2E flow (`tests/e2e/results-flow.spec.ts`).
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-018 (Results UI) — strictly unauthorized until explicit written authorization from the repository owner.
+- **Next Proposed Step:** STEP-019 (LLM Port & Fake Provider) — strictly unauthorized until explicit written authorization from the repository owner.
 
 ---
 
@@ -922,7 +922,7 @@ nimphy/
 
 ## 20. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
 
-**STEP-018: Results UI (Proposed — Strictly Unauthorized)**
+**STEP-019: LLM Port & Fake Provider (Proposed — Strictly Unauthorized)**
 
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
@@ -933,8 +933,9 @@ nimphy/
   - **STEP-015 — UI Shell & Design Tokens** (Accepted / Complete — 2026-11-30)
   - **STEP-016 — Case List/Create and Input Form** (Implemented — Awaiting Formal Owner Review)
   - **STEP-017 — Evidence UI** (Implemented — Awaiting Formal Owner Review)
-  - **STEP-018 — Results UI** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-018 until STEP-018 is explicitly authorized by the repository owner.
+  - **STEP-018 — Results UI** (Implemented — Awaiting Formal Owner Review)
+  - **STEP-019 — LLM Port & Fake Provider** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-019 until STEP-019 is explicitly authorized by the repository owner.
 
 ---
 
@@ -983,3 +984,24 @@ nimphy/
    - `MissingEvidenceList` displays tracked input fields (`listPrice`, `unitProductionCost`, `fixedCosts[i]`) with human-readable labels, `ProvenanceBadge`, coverage source (`Revision reference` and/or attached item count), and quick-select attachment buttons.
    - `CaseEvidenceView` renders attached evidence metadata and provenance, handles empty/loading/success/error/unauthorized states, and renders untrusted `sourceRef` and `summary` strictly as plain text without HTML injection, `dangerouslySetInnerHTML`, unsafe `<a>` links, or server-side URL fetching.
    - Added `/cases/[id]/evidence` navigation links in `CaseListView` and `CaseInputsForm`.
+
+---
+
+## 24. STEP-018 — Results UI (Implemented — Awaiting Formal Owner Review)
+
+1. **Calculation Trigger, Dirty-State Tracking & Unsaved Edits Warning (`apps/web/components/cases/`):**
+   - `CaseInputsFormState` (`apps/web/components/cases/case-inputs-state.ts`) tracks `savedSignature` (computed via `computeFormInputsSignature`) and exports `isCaseInputsDirty(state)`.
+   - `CaseInputsForm` passes `hasUnsavedChanges={isCaseInputsDirty(state)}` to `RunCalculationPanel`.
+   - When `revisionNo !== null && hasUnsavedChanges`, `RunCalculationPanel` renders a warning `Callout` (`Unsaved input edits`) informing the user that running a calculation evaluates the saved `Revision #N` and advising them to save a new revision first to include latest edits.
+   - `RunCalculationPanel` enforces `validateRunCalculationRequestBody` parity (1–3 unique sensitivity drivers: `units`, `listPriceMinor`, `costVariancePercent`) and calls `runCalculationApi` (`EP-009`), navigating to `/cases/[id]/runs/[runId]` on success.
+2. **Authenticated Results Route & Authorization Guards (`apps/web/app/cases/[id]/runs/[runId]/page.tsx`):**
+   - Server Component enforcing `requirePageUser`, `parseCaseId` / `parseRunId`, `getCaseUseCase` (404 via `notFound()` on non-owned or `pending_deletion` cases), `getCalculationRunUseCase` (404 on non-owned runs), and `revRow.revision.caseId === caseData.id` case-to-run membership verification.
+   - Reloading `/cases/[id]/runs/[runId]` reads the persisted run without triggering `POST /runs`.
+3. **Domain Results Components (`apps/web/components/domain/`, `apps/web/components/cases/case-results-view.tsx`):**
+   - `ScenarioTable`, `BreakEvenCard` (handling `ZERO_CONTRIBUTION` / `NEGATIVE_CONTRIBUTION` without fabricated zeros), `SensitivityChart` (server-ranked diverging SVG bars + accessible table alternative), `TraceViewer` (lazy-loading `EP-010 ?include=trace` on demand), and `RulePackChip` (immutable `ruleRef` + optional `EP-014` metadata), composed in `CaseResultsView` alongside `DisclaimerBanner` and missing-evidence callouts.
+4. **Authorization & Verification Coverage Boundaries:**
+   - **Mocked Unit / API / SSR Regression Coverage:** `apps/web/lib/calculations/calculations-api.test.ts` verifies unauthenticated `401 ERR-AUTH-001` and non-owner `404 ERR-RES-001` isolation on `EP-009` and `EP-010` (`?include=trace`) with fake repositories and zero `insertCalculationRunIfAbsent` side effects. `apps/web/app/cases/[id]/runs/[runId]/page.test.tsx` verifies owner access, non-owner case access (`notFound()`), non-owner run access on an owned URL case (`notFound()`), and owned case/run mismatch (`notFound()`) using mocked `requirePageUser` and mocked `@nimphy/persistence` repositories.
+   - **PostgreSQL Integration Coverage:** Real PostgreSQL ownership, two-phase deletion, and calculation concurrency tests exist in `tests/db/cases-revisions.db.test.ts` and `tests/db/step-013-calculations-and-publishing.db.test.ts`, but were **not** executed in this final pass because `pnpm test:db` (`scripts/run-db-tests.mjs`) hardcodes `testPort = 5433` (no alternate port flag/env when `DATABASE_URL` is unset), port `5433` is bound on this host by `wslrelay.exe` (PID `25476`), and neither `nimphy_dev` nor `nimphy_e2e` is a dedicated superuser-accessible test database.
+   - **Playwright E2E Results (`pnpm test:e2e`, Clerk + `nimphy_e2e`):**
+     - **Earlier runs (incomplete — 6 of 7 unique tests passed across two runs; authenticated `evidence-flow` failed in both):** Under `next dev` on Windows (`NO_PROXY=localhost,127.0.0.1`), Run 1 (default `60s` timeout) recorded `5/7` passing (`case-flow.spec.ts` authenticated test timed out at `60s`; `evidence-flow.spec.ts` authenticated test hit `503` on `POST /api/v1/cases`; `results-flow.spec.ts` passed `2/2`), and Run 2 (`--timeout=120000`) recorded `5/7` passing (`evidence-flow.spec.ts` authenticated test created the case and saved Revision #1, then `/cases/[id]/evidence` SSR threw an unhandled server error `ERROR 4170969642`; `results-flow.spec.ts` authenticated test hit the `30s` `expect.toHaveURL` timeout).
+     - **Final verification pass (`--timeout=120000`, zero code changes):** Isolated `evidence-flow.spec.ts` passed `3/3` (`2.6m`), and full `pnpm test:e2e -- --timeout=120000` passed **`7/7`** (`4.6m`: `clerk-setup`, `case-flow.spec.ts` `2/2`, `evidence-flow.spec.ts` `2/2`, `results-flow.spec.ts` `2/2`). Static and unit checks also passed: `pnpm typecheck`, `pnpm lint`, `pnpm arch:check`, `pnpm format:check`, and `pnpm test` (`72` test files, `883` tests).

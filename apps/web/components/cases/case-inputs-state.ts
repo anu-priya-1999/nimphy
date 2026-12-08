@@ -54,6 +54,54 @@ export interface CaseInputsFormState {
   readonly fixedCosts: readonly FixedCostRowState[];
   readonly nextFixedCostSeq: number;
   readonly scenarios: Record<ScenarioName, ScenarioFieldState>;
+  readonly savedSignature: string;
+}
+
+function computeFormInputsSignature(
+  state: Pick<
+    CaseInputsFormState,
+    | 'marketplace'
+    | 'format'
+    | 'conceptTitle'
+    | 'conceptGenre'
+    | 'conceptNotes'
+    | 'pageCountText'
+    | 'fileSizeMbText'
+    | 'currency'
+    | 'listPrice'
+    | 'unitProductionCost'
+    | 'fixedCosts'
+    | 'scenarios'
+  >,
+): string {
+  return JSON.stringify({
+    marketplace: state.marketplace,
+    format: state.format,
+    conceptTitle: state.conceptTitle,
+    conceptGenre: state.conceptGenre,
+    conceptNotes: state.conceptNotes,
+    pageCountText: state.pageCountText,
+    fileSizeMbText: state.fileSizeMbText,
+    currency: state.currency,
+    listPrice: {
+      amountText: state.listPrice.amountText,
+      provenance: state.listPrice.provenance,
+    },
+    unitProductionCost: {
+      amountText: state.unitProductionCost.amountText,
+      provenance: state.unitProductionCost.provenance,
+    },
+    fixedCosts: state.fixedCosts.map((fc) => ({
+      label: fc.label,
+      amountText: fc.amountText,
+      provenance: fc.provenance,
+    })),
+    scenarios: state.scenarios,
+  });
+}
+
+export function isCaseInputsDirty(state: CaseInputsFormState): boolean {
+  return computeFormInputsSignature(state) !== state.savedSignature;
 }
 
 export type CaseInputsAction =
@@ -169,15 +217,15 @@ export function createInitialCaseInputsState(
   locale?: string,
 ): CaseInputsFormState {
   if (!rawInputs || !isPlainObject(rawInputs)) {
-    return {
+    const emptyState = {
       marketplace: '',
-      format: 'paperback',
+      format: 'paperback' as BookFormat,
       conceptTitle: '',
       conceptGenre: '',
       conceptNotes: '',
       pageCountText: '',
       fileSizeMbText: '',
-      currency: 'USD',
+      currency: 'USD' as CurrencyCode,
       currencyNotice: null,
       listPrice: emptyMoneyField('user_input'),
       unitProductionCost: emptyMoneyField('user_input'),
@@ -188,6 +236,10 @@ export function createInitialCaseInputsState(
         base: emptyScenarioField(),
         high: emptyScenarioField(),
       },
+    };
+    return {
+      ...emptyState,
+      savedSignature: computeFormInputsSignature(emptyState),
     };
   }
 
@@ -308,7 +360,7 @@ export function createInitialCaseInputsState(
     return { unitsText, listPriceText, costVarianceText };
   };
 
-  return {
+  const initialState = {
     marketplace,
     format,
     conceptTitle,
@@ -327,6 +379,11 @@ export function createInitialCaseInputsState(
       base: mapScenario('base'),
       high: mapScenario('high'),
     },
+  };
+
+  return {
+    ...initialState,
+    savedSignature: computeFormInputsSignature(initialState),
   };
 }
 
@@ -465,7 +522,7 @@ export function caseInputsReducer(
     case 'SYNC_SAVED_BASELINES': {
       const { savedInputs } = action;
       const savedCurrency = savedInputs.listPrice.value.currency;
-      return {
+      const nextState = {
         ...state,
         listPrice: {
           ...state.listPrice,
@@ -496,6 +553,10 @@ export function caseInputsReducer(
             evidenceRefs: savedItem.evidenceRefs,
           };
         }),
+      };
+      return {
+        ...nextState,
+        savedSignature: computeFormInputsSignature(nextState),
       };
     }
 

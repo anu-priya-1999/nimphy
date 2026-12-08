@@ -28,6 +28,14 @@ import {
   parseRulePack,
 } from '@nimphy/rules';
 import { describe, expect, it, vi } from 'vitest';
+import { requireApiUser } from '../auth/guards';
+import { UnauthenticatedError } from '../auth/identity';
+import {
+  createCsrfToken,
+  CSRF_COOKIE_NAME_DEV,
+  CSRF_HEADER_NAME,
+  type CsrfConfig,
+} from '../security/csrf';
 import {
   handleGetCalculationRun,
   handleGetRulePack,
@@ -38,6 +46,7 @@ import { runCalculationUseCase } from './use-cases';
 import { normalizeCanonicalDecimalString, validateRunCalculationBody } from './validation';
 
 const USER_ID: UserId = parseUserId('00000000-0000-4000-8000-000000000001');
+const OTHER_USER_ID: UserId = parseUserId('00000000-0000-4000-8000-000000000099');
 const CASE_ID: CaseId = parseCaseId('00000000-0000-4000-8000-000000000010');
 const REVISION_ID: RevisionId = parseRevisionId('00000000-0000-4000-8000-000000000020');
 const PACK_ID: RulePackId = parseRulePackId(TEST_EBOOK_STANDARD_1_0_0.id);
@@ -98,10 +107,14 @@ function makeRevisionRecord(overrides: Partial<CaseRevisionRecord> = {}): CaseRe
 }
 
 function createFakeDeps(options?: {
+  ownerUserId?: UserId;
+  activeUserId?: UserId;
   revision?: CaseRevisionRecord | null;
   pack?: RulePackRecord | null;
   packs?: RulePackRecord[];
 }) {
+  const ownerUserId = options?.ownerUserId ?? USER_ID;
+  let activeUserId = options?.activeUserId ?? ownerUserId;
   const revision = options?.revision === undefined ? makeRevisionRecord() : options.revision;
   const pack = options?.pack === undefined ? makePackRecord() : options.pack;
   const packs = options?.packs ?? (pack ? [pack] : []);
@@ -117,8 +130,16 @@ function createFakeDeps(options?: {
     updateCase: vi.fn(),
     requestCaseDeletion: vi.fn(),
     saveRevision: vi.fn(),
-    getRevision: vi.fn(async () => (revision ? { revision, evidenceItems: [] } : null)),
-    getRevisionByIdForUser: vi.fn(async () => (revision ? { revision, evidenceItems: [] } : null)),
+    getRevision: vi.fn(async (input) =>
+      revision && input.userId === ownerUserId && input.caseId === revision.caseId
+        ? { revision, evidenceItems: [] }
+        : null,
+    ),
+    getRevisionByIdForUser: vi.fn(async (input) =>
+      revision && input.userId === ownerUserId && input.revisionId === revision.id
+        ? { revision, evidenceItems: [] }
+        : null,
+    ),
     attachEvidence: vi.fn(),
   };
 
@@ -193,7 +214,10 @@ function createFakeDeps(options?: {
       });
       return { inserted: true as const, run };
     }),
-    getRunByIdForUser: vi.fn(async ({ runId }) => {
+    getRunByIdForUser: vi.fn(async ({ userId, runId }) => {
+      if (userId !== ownerUserId) {
+        return null;
+      }
       for (const entry of runs.values()) {
         if (entry.run.id === runId) {
           return entry;
@@ -207,8 +231,8 @@ function createFakeDeps(options?: {
     requireUser: async () => ({
       ok: true,
       user: {
-        id: USER_ID,
-        idpSubject: 'user_123',
+        id: activeUserId,
+        idpSubject: `user_${activeUserId}`,
         email: 'author@example.com',
         status: 'active',
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -221,7 +245,17 @@ function createFakeDeps(options?: {
     runInTransaction: async (fn) => fn(calcRepo),
   };
 
-  return { deps, runs, pinned, caseRepo, rulePackRepo, calcRepo };
+  return {
+    deps,
+    runs,
+    pinned,
+    caseRepo,
+    rulePackRepo,
+    calcRepo,
+    setActiveUserId: (nextUserId: UserId) => {
+      activeUserId = nextUserId;
+    },
+  };
 }
 
 describe('STEP-013 Calculation Validation & API (EP-009, EP-010, EP-014)', () => {
@@ -595,5 +629,122 @@ describe('STEP-013 Calculation Validation & API (EP-009, EP-010, EP-014)', () =>
     expect(baseLoserRetriedScenario.netContribution.amountMinor).toBe(
       baseWinnerScenario.netContribution.amountMinor,
     );
+  });
+
+  it('rejects unauthenticated calculation requests with 401 ERR-AUTH-001', async () => {
+    const csrfConfig: CsrfConfig = {
+      secret: 'test-csrf-secret-value-at-least-32-chars-long',
+      allowedOrigin: 'http://localhost:3000',
+      isProduction: false,
+    };
+    const csrfToken = createCsrfToken(csrfConfig.secret);
+    const { deps } = createFakeDeps();
+    const unauthDeps: CalculationRouteDeps = {
+      ...deps,
+      requireUser: (request) =>
+        requireApiUser(request, {
+          getCsrfConfig: () => csrfConfig,
+          resolveUser: async () => {
+            throw new UnauthenticatedError();
+          },
+        }),
+    };
+
+    const postRes = await handleRunCalculation(
+      new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: csrfConfig.allowedOrigin,
+          [CSRF_HEADER_NAME]: csrfToken,
+          cookie: `${CSRF_COOKIE_NAME_DEV}=${encodeURIComponent(csrfToken)}`,
+        },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+        }),
+      }),
+      { caseId: CASE_ID, revisionNo: '1' },
+      unauthDeps,
+    );
+    expect(postRes.status).toBe(401);
+    expect((await postRes.json()).code).toBe('ERR-AUTH-001');
+
+    const getRes = await handleGetCalculationRun(
+      new Request('http://localhost/api/v1/runs/00000000-0000-4000-8000-000000000001'),
+      { runId: '00000000-0000-4000-8000-000000000001' },
+      unauthDeps,
+    );
+    expect(getRes.status).toBe(401);
+    expect((await getRes.json()).code).toBe('ERR-AUTH-001');
+  });
+
+  it('enforces non-owner isolation on EP-009 and EP-010 with non-disclosing 404 ERR-RES-001', async () => {
+    const { deps, calcRepo, setActiveUserId } = createFakeDeps({ ownerUserId: USER_ID });
+
+    // Owner runs a calculation
+    const ownerRunRes = await handleRunCalculation(
+      new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+        }),
+      }),
+      { caseId: CASE_ID, revisionNo: '1' },
+      deps,
+    );
+    expect(ownerRunRes.status).toBe(200);
+    const ownerRunJson = (await ownerRunRes.json()) as { runId: string };
+
+    // Non-owner attempts to run calculation on owner's case/revision -> 404 ERR-RES-001
+    setActiveUserId(OTHER_USER_ID);
+    const insertCallsBefore = vi.mocked(calcRepo.insertCalculationRunIfAbsent).mock.calls.length;
+
+    const nonOwnerPostRes = await handleRunCalculation(
+      new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 200 }],
+        }),
+      }),
+      { caseId: CASE_ID, revisionNo: '1' },
+      deps,
+    );
+    expect(nonOwnerPostRes.status).toBe(404);
+    const nonOwnerPostBody = (await nonOwnerPostRes.json()) as {
+      code: string;
+      title: string;
+      detail?: string;
+    };
+    expect(nonOwnerPostBody.code).toBe('ERR-RES-001');
+    expect(nonOwnerPostBody.title).toBe('Resource not found');
+    expect(nonOwnerPostBody.detail).toBeUndefined();
+    expect(vi.mocked(calcRepo.insertCalculationRunIfAbsent).mock.calls.length).toBe(
+      insertCallsBefore,
+    );
+
+    // Non-owner attempts to read owner's calculation run (with and without trace) -> 404 ERR-RES-001
+    for (const url of [
+      `http://localhost/api/v1/runs/${ownerRunJson.runId}`,
+      `http://localhost/api/v1/runs/${ownerRunJson.runId}?include=trace`,
+    ]) {
+      const nonOwnerGetRes = await handleGetCalculationRun(
+        new Request(url),
+        { runId: ownerRunJson.runId },
+        deps,
+      );
+      expect(nonOwnerGetRes.status).toBe(404);
+      const nonOwnerGetBody = (await nonOwnerGetRes.json()) as {
+        code: string;
+        title: string;
+        detail?: string;
+        trace?: unknown;
+      };
+      expect(nonOwnerGetBody.code).toBe('ERR-RES-001');
+      expect(nonOwnerGetBody.title).toBe('Resource not found');
+      expect(nonOwnerGetBody.detail).toBeUndefined();
+      expect(nonOwnerGetBody.trace).toBeUndefined();
+    }
   });
 });

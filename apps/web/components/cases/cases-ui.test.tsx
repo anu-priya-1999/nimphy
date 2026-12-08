@@ -376,5 +376,78 @@ describe('Case List, Create, and Inputs UI', () => {
         expect(alerts.some((el) => el.textContent?.includes('corr-save-999'))).toBe(true);
       });
     });
+
+    it('tracks dirty state against the last saved revision and passes hasUnsavedChanges to RunCalculationPanel', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify({ csrfToken: 'tok' }), { status: 200 }))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              revisionId: 'rev-2',
+              revisionNo: 2,
+              inputsHash: 'sha256:new',
+              warnings: [],
+            }),
+            { status: 201 },
+          ),
+        );
+      vi.stubGlobal('fetch', fetchMock);
+
+      render(
+        <CaseInputsForm
+          caseId={CASE_ID}
+          caseTitle="Dirty State Book"
+          caseStatus="active"
+          initialRevision={{
+            revisionNo: 1,
+            inputsHash: 'sha256:old',
+            createdAt: '2026-11-29T00:00:00.000Z',
+            inputs: {
+              marketplace: 'Amazon KDP',
+              format: 'ebook',
+              listPrice: { value: { amountMinor: 999, currency: 'USD' }, provenance: 'user_input' },
+              fixedCosts: [],
+              scenarios: {
+                low: { units: 10, listPriceMinor: 899 },
+                base: { units: 50, listPriceMinor: 999 },
+                high: { units: 100, listPriceMinor: 1199 },
+              },
+            },
+          }}
+        />,
+      );
+
+      // Initially clean: no unsaved changes warning
+      expect(screen.queryByText('Unsaved input edits')).toBeNull();
+      expect(screen.getByText('Target: Revision #1')).toBeDefined();
+
+      // Edit marketplace -> dirty warning appears, referencing Revision #1
+      fireEvent.change(screen.getByLabelText(/^Marketplace/i), {
+        target: { value: 'Amazon KDP UK' },
+      });
+      expect(screen.getByText('Unsaved input edits')).toBeDefined();
+      expect(
+        screen.getByText(/Running a calculation now will evaluate saved Revision #1/i),
+      ).toBeDefined();
+
+      // Revert edit back to saved value -> clean again
+      fireEvent.change(screen.getByLabelText(/^Marketplace/i), {
+        target: { value: 'Amazon KDP' },
+      });
+      expect(screen.queryByText('Unsaved input edits')).toBeNull();
+
+      // Make another edit -> dirty warning returns
+      fireEvent.change(screen.getByRole('textbox', { name: /^List price/i }), {
+        target: { value: '12.99' },
+      });
+      expect(screen.getByText('Unsaved input edits')).toBeDefined();
+
+      // Save revision -> clean again, target updates to Revision #2
+      fireEvent.click(screen.getByRole('button', { name: 'Save revision' }));
+      await waitFor(() => expect(screen.getByText('Saved Revision #2')).toBeDefined());
+      expect(screen.getByText('Target: Revision #2')).toBeDefined();
+      expect(screen.queryByText('Unsaved input edits')).toBeNull();
+    });
   });
 });

@@ -4,9 +4,12 @@ Related: [01](01-executive-summary.md), [08](08-event-schema-and-payment-lifecyc
 
 ## 0. Implemented vs planned (update before every demo)
 
-| Capability | Status as of 2026-11-03 |
+| Capability | Status as of 2026-12-07 |
 |---|---|
-| Everything below | **PLANNED — nothing implemented** |
+| Case creation, input revisions with provenance, evidence attachment (`STEP-016`, `STEP-017`) | **LIVE** (uses synthetic `TEST_*` Rule Packs) |
+| Deterministic calculation engine + persisted results UI (`STEP-005`–`009`, `STEP-013`, `STEP-018`: scenarios, break-even, sensitivity, trace, rule pack chip) | **LIVE** (first demonstrable non-AI end-to-end workflow) |
+| AI memo synthesis & validator (`STEP-019`–`021`) | **PLANNED** |
+| Dossier assembly, PDF export, & PayPal checkout (`STEP-022`–`028`) | **PLANNED** |
 
 Maintain this table at demo time, pulling truth from `docs/DESIGN.md`. Use exactly these labels in speaker notes: **LIVE** (runs now), **SANDBOX** (real flow, sandbox PayPal), **FIXTURE** (pre-seeded/synthetic), **PLANNED** (slide only). Never narrate PLANNED items as working.
 

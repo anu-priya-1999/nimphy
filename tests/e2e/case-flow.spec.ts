@@ -69,7 +69,7 @@ test.describe('Case List, Create, and Input Form E2E', () => {
 
     // 7. Reload and confirm persisted values
     await page.reload();
-    await expect(page.getByText('Revision #1')).toBeVisible();
+    await expect(page.getByText('Revision #1', { exact: true })).toBeVisible();
     await expect(page.getByLabel(/^Marketplace/i)).toHaveValue('Amazon KDP US');
     await expect(page.getByRole('textbox', { name: /^List price/i })).toHaveValue('14.99');
     await expect(page.getByRole('textbox', { name: /^Unit production cost/i })).toHaveValue('4.50');

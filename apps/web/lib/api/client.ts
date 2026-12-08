@@ -1,4 +1,9 @@
 import type {
+  CalculationRunClientDto,
+  RulePackClientDto,
+  RunCalculationRequestBody,
+} from '../calculations/shared-validation';
+import type {
   EvidenceKindDto,
   FieldValidationIssue,
   UpdatableCaseStatus,
@@ -327,4 +332,41 @@ export async function attachEvidenceApi(
       signal: options?.signal,
     },
   );
+}
+
+export async function runCalculationApi(
+  caseId: string,
+  revisionNo: number,
+  input: RunCalculationRequestBody,
+  options?: { readonly signal?: AbortSignal },
+): Promise<CalculationRunClientDto> {
+  return requestJson<CalculationRunClientDto>(
+    `/api/v1/cases/${encodeURIComponent(caseId)}/revisions/${revisionNo}/runs`,
+    {
+      method: 'POST',
+      body: input,
+      signal: options?.signal,
+    },
+  );
+}
+
+export async function getCalculationRunApi(
+  runId: string,
+  options?: { readonly includeTrace?: boolean; readonly signal?: AbortSignal },
+): Promise<CalculationRunClientDto> {
+  const qs = options?.includeTrace ? '?include=trace' : '';
+  return requestJson<CalculationRunClientDto>(`/api/v1/runs/${encodeURIComponent(runId)}${qs}`, {
+    method: 'GET',
+    signal: options?.signal,
+  });
+}
+
+export async function getRulePackApi(
+  packId: string,
+  options?: { readonly signal?: AbortSignal },
+): Promise<RulePackClientDto> {
+  return requestJson<RulePackClientDto>(`/api/v1/rule-packs/${encodeURIComponent(packId)}`, {
+    method: 'GET',
+    signal: options?.signal,
+  });
 }

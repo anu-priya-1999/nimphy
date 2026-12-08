@@ -83,7 +83,7 @@ test.describe('Evidence UI E2E', () => {
     await page.getByLabel(/^Captured date/i).fill('2026-11-30');
 
     await page.getByRole('button', { name: 'Attach evidence' }).click();
-    await expect(page.getByText('Evidence attached')).toBeVisible();
+    await expect(page.getByText('Evidence attached', { exact: true })).toBeVisible();
     await expect(page.getByText('Attached Evidence (1)')).toBeVisible();
     await expect(page.getByText('2 missing fields')).toBeVisible();
 
