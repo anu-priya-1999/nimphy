@@ -7,11 +7,11 @@ This document is the living record of the system state, architecture decisions, 
 ## 1. System Status & Roadmap Position
 
 - **Architecture Package Version:** 0.4.0
-- **Current Phase:** Phase 3 (Product Surface — Calc Flow)
-- **Current Step:** STEP-018 (Results UI) — **Implemented — Awaiting Formal Owner Review** (2026-12-07)
-- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**). STEP-017 implemented on 2026-12-06 (**Implemented — Awaiting Formal Owner Review**). STEP-018 implemented on 2026-12-07 (**Implemented — Awaiting Formal Owner Review**): authenticated `/cases/[id]/runs/[runId]` results route with `requirePageUser`, 404 ownership/`pending_deletion` and case-to-run membership guards, `RunCalculationPanel` integrated into `CaseInputsForm` calling EP-009 with strict client-side `validateRunCalculationRequestBody` parity, typed browser API methods (`runCalculationApi`, `getCalculationRunApi`, `getRulePackApi`), `ScenarioTable` (responsive mobile tabs + desktop table + monotonic ordering indicators), `BreakEvenCard` (reachable + `ZERO_CONTRIBUTION`/`NEGATIVE_CONTRIBUTION` without fabricated zeros), `SensitivityChart` (server-ranked diverging SVG bars + accessible table alternative), `TraceViewer` (lazy-loaded via EP-010 `?include=trace`), `RulePackChip` (immutable `ruleRef` + optional EP-014 metadata), `CaseResultsView`, unit/component/axe-core tests, and Playwright E2E flow (`tests/e2e/results-flow.spec.ts`).
+- **Current Phase:** Phase 4 (AI Memo — Port & Context)
+- **Current Step:** STEP-019 (LLM Port & Fake Provider) — **Implemented — Awaiting Formal Owner Review** (2026-12-08)
+- **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**). STEP-017 implemented on 2026-12-06 (**Implemented — Awaiting Formal Owner Review**). STEP-018 implemented on 2026-12-07 (**Implemented — Awaiting Formal Owner Review**). STEP-019 implemented on 2026-12-08 (**Implemented — Awaiting Formal Owner Review**): vendor-independent `LlmPort` (`generateStructured<T>`) with strict `JsonSchema` and request validation, typed `AiError` hierarchy (`AI_UNAVAILABLE`, `AI_OUTPUT_REJECTED`, `AI_BUDGET_EXCEEDED`, `AI_REQUEST_INVALID`, `AI_CONTEXT_INVALID`, `AI_PROMPT_INVALID`, `AI_NUMBER_TOKEN_ERROR`), request-scoped `NumberTokenRegistry` with collision detection and `freeze()` sealing, pure allowlisted `buildModelContext` with PII/secret scrubbing and prompt-injection neutralization, versioned `PromptRegistry` (`memo_draft@1.0.0`), and deterministic `FakeLlmAdapter` with 23 unit/integration tests across 6 test files.
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Proposed Step:** STEP-019 (LLM Port & Fake Provider) — strictly unauthorized until explicit written authorization from the repository owner.
+- **Next Proposed Step:** STEP-020 (Memo Validator) — strictly unauthorized until explicit written authorization from the repository owner.
 
 ---
 
@@ -61,7 +61,7 @@ All packages established as valid TypeScript workspaces. Dependency arrows point
 | **`@nimphy/domain`**      | `packages/domain`      | Pure domain types, value objects, branded primitives, scenario contracts, errors     | **Complete & hardened; 0 workspace dependencies; 0 external dependencies; 167 tests across 10 test files; 100% Stmt / 100% Br / 100% Func / 100% Line Cov (903/903 stmts, 366/366 br)**                                                                                                                                                                            |
 | **`@nimphy/calc-engine`** | `packages/calc-engine` | Pure financial calculation engine (P-01: zero I/O, zero AI, exact rational math)     | **Complete, hardened & cross-verified; depends only on `@nimphy/domain`; zero I/O, zero AI; 322 unit/golden/property tests across 17 test files + 39 differential tests (1,024 vectors across 3 test files); 100% Stmt / 100% Br / 100% Func / 100% Line Cov (1,675/1,675 stmts, 464/464 branches, 43/43 functions, 1,675/1,675 lines); verified with zero drift** |
 | **`@nimphy/rules`**       | `packages/rules`       | Rule Pack schema, synthetic loader, date-based selection, cryptographic content hash | **Complete & frozen v1 schema (hardened); depends only on `@nimphy/domain`; zero external deps; 106 tests across 10 test files; 99.84% Stmt / 98.16% Br / 100% Func / 99.84% Line Cov (1,239/1,241 stmts, 374/381 br)**                                                                                                                                            |
-| **`@nimphy/ai`**          | `packages/ai`          | Narrative memo synthesis, provider ports, schema validation                          | Package stub; depends only on `@nimphy/domain`                                                                                                                                                                                                                                                                                                                     |
+| **`@nimphy/ai`**          | `packages/ai`          | Narrative memo synthesis, provider ports, schema validation                          | **STEP-019 implemented (2026-12-08); depends only on `@nimphy/domain`; zero network/DB/vendor SDKs; exports `LlmPort`, `FakeLlmAdapter`, `NumberTokenRegistry`, `buildModelContext`, `PromptRegistry` (`memo_draft@1.0.0`), and `AiError` hierarchy; 23 tests across 6 test files**                                                                                |
 | **`@nimphy/documents`**   | `packages/documents`   | Dossier assembly and Markdown/PDF document generation                                | Package stub; depends only on `@nimphy/domain`                                                                                                                                                                                                                                                                                                                     |
 | **`@nimphy/payments`**    | `packages/payments`    | PayPal port, payment state machine, webhook processing                               | Package stub; depends only on `@nimphy/domain`                                                                                                                                                                                                                                                                                                                     |
 | **`@nimphy/persistence`** | `packages/persistence` | PostgreSQL client, schema migrations, repositories                                   | **Complete database foundation; depends only on `@nimphy/domain`; zero ORM dependencies; exports pool manager, migration runner, bootstrap helpers, and allow-list audit writer; 85 integration tests across 7 test files (`tests/db`); 100% green**                                                                                                               |
@@ -146,7 +146,7 @@ nimphy/
 │       └── step-08-sensitivity.md         # STEP-008 engineering reference notes
 ├── package.json                           # Monorepo root manifest and orchestration scripts (includes test:coverage)
 ├── packages/
-│   ├── ai/                                # AI prompt building & synthesis stub
+│   ├── ai/                                # Vendor-independent LLM port, context, prompts & fake adapter
 │   ├── calc-engine/                       # Pure financial calculation engine (Module M-02)
 │   │   ├── README.md                      # Comprehensive calc-engine package documentation
 │   │   ├── package.json                   # Calc-engine manifest (depends only on @nimphy/domain)
@@ -922,7 +922,7 @@ nimphy/
 
 ## 20. Next Proposed Step & Roadmap Reconciliation (Awaiting Authorization)
 
-**STEP-019: LLM Port & Fake Provider (Proposed — Strictly Unauthorized)**
+**STEP-020: Memo Validator (Proposed — Strictly Unauthorized)**
 
 - **Authoritative Roadmap Sequence (per `docs/architecture/17-implementation-roadmap.md`):**
   - **STEP-010 — Database Foundation** (Accepted 2026-11-26)
@@ -934,8 +934,9 @@ nimphy/
   - **STEP-016 — Case List/Create and Input Form** (Implemented — Awaiting Formal Owner Review)
   - **STEP-017 — Evidence UI** (Implemented — Awaiting Formal Owner Review)
   - **STEP-018 — Results UI** (Implemented — Awaiting Formal Owner Review)
-  - **STEP-019 — LLM Port & Fake Provider** (Next — Strictly Unauthorized)
-- **Strict Boundary Constraint:** Do not begin STEP-019 until STEP-019 is explicitly authorized by the repository owner.
+  - **STEP-019 — LLM Port & Fake Provider** (Implemented — Awaiting Formal Owner Review)
+  - **STEP-020 — Memo Validator** (Next — Strictly Unauthorized)
+- **Strict Boundary Constraint:** Do not begin STEP-020 until STEP-020 is explicitly authorized by the repository owner.
 
 ---
 
@@ -1005,3 +1006,29 @@ nimphy/
    - **Playwright E2E Results (`pnpm test:e2e`, Clerk + `nimphy_e2e`):**
      - **Earlier runs (incomplete — 6 of 7 unique tests passed across two runs; authenticated `evidence-flow` failed in both):** Under `next dev` on Windows (`NO_PROXY=localhost,127.0.0.1`), Run 1 (default `60s` timeout) recorded `5/7` passing (`case-flow.spec.ts` authenticated test timed out at `60s`; `evidence-flow.spec.ts` authenticated test hit `503` on `POST /api/v1/cases`; `results-flow.spec.ts` passed `2/2`), and Run 2 (`--timeout=120000`) recorded `5/7` passing (`evidence-flow.spec.ts` authenticated test created the case and saved Revision #1, then `/cases/[id]/evidence` SSR threw an unhandled server error `ERROR 4170969642`; `results-flow.spec.ts` authenticated test hit the `30s` `expect.toHaveURL` timeout).
      - **Final verification pass (`--timeout=120000`, zero code changes):** Isolated `evidence-flow.spec.ts` passed `3/3` (`2.6m`), and full `pnpm test:e2e -- --timeout=120000` passed **`7/7`** (`4.6m`: `clerk-setup`, `case-flow.spec.ts` `2/2`, `evidence-flow.spec.ts` `2/2`, `results-flow.spec.ts` `2/2`). Static and unit checks also passed: `pnpm typecheck`, `pnpm lint`, `pnpm arch:check`, `pnpm format:check`, and `pnpm test` (`72` test files, `883` tests).
+
+---
+
+## 25. STEP-019 — LLM Port & Deterministic Fake Provider (Implemented — Awaiting Formal Owner Review)
+
+1. **Package Architecture & Dependency Boundary (`packages/ai`, Module M-05):**
+   - `@nimphy/ai` depends **only** on `@nimphy/domain` (`packages/ai/package.json`), with zero imports from `@nimphy/calc-engine`, `@nimphy/rules`, `@nimphy/persistence`, `@nimphy/web`, React, database drivers, HTTP clients, or LLM vendor SDKs.
+   - All modules are pure and deterministic: zero `Date.now()`, `Math.random()`, `fetch`, filesystem I/O, or floating-point money math (reusing `@nimphy/domain` `Money`, `DomainError`, `redactString`, `sha256Hex`, and `isValidCorrelationId`).
+2. **Port/Fake-Adapter Separation, JSON Schema Validation & Error Hierarchy (`packages/ai/src/port/`, `packages/ai/src/fake/`, `packages/ai/src/errors/`):**
+   - `LlmPort.generateStructured<T>()` defines the vendor-independent port contract (`LlmStructuredRequest<T>`, `LlmStructuredResponse<T>`, `LlmTokenUsage`, and strict `JsonSchema` subset) per ADR-007 and Principle P-10.
+   - `validateLlmRequest` fails closed (`AiRequestInvalidError`) on invalid prompts, non-positive `maxOutputTokens`/`timeoutMs`, out-of-range `temperature` (`0..2`), invalid `correlationId`, or malformed `JsonSchema`.
+   - `validateJsonSchemaValue` and `parseAndValidateStructuredOutput` parse raw JSON strings or objects, enforce `JsonSchema` constraints (including `additionalProperties: false`) and optional `parseOutput`, and throw `AiOutputRejectedError` on any violation.
+   - Typed `AiError` hierarchy extending `@nimphy/domain`'s `DomainError` with `redactString` message scrubbing (`AI_UNAVAILABLE`, `AI_OUTPUT_REJECTED`, `AI_BUDGET_EXCEEDED`, `AI_REQUEST_INVALID`, `AI_CONTEXT_INVALID`, `AI_PROMPT_INVALID`, `AI_NUMBER_TOKEN_ERROR`).
+   - `FakeLlmAdapter` implements `LlmPort` (`FAKE_LLM_DEFAULT_MODEL_ID = 'fake-deterministic-v1'`) with zero network/clock/randomness, supporting `deterministic`, `fixed_response`, `fail_unavailable`, `fail_budget`, `fail_output_rejected`, and `sequence` modes, call recording (`getRecordedCalls()`, `resetCalls()`), and full `validateLlmRequest` + `parseAndValidateStructuredOutput` + `maxOutputTokens` budget enforcement.
+3. **Request-Scoped Number-Token Registry (`packages/ai/src/tokens/`):**
+   - `NumberTokenRegistry` maps `Money`, safe integer counts, decimal percentages, and decimal strings to canonical `{{N:<key>}}` tokens using `@nimphy/domain` `Money.toString()` / `Money.toDecimalString()`.
+   - Enforces key format validation (`NUMBER_TOKEN_KEY_REGEX`, rejecting leading/trailing `.` and `..`), duplicate-key collision rejection (`AiNumberTokenError`), `freeze()` request-boundary immutability, and strict `substituteTokens()`.
+4. **Pure Allowlisted Context Builder (`packages/ai/src/context/`):**
+   - `buildModelContext` explicitly allowlists analytical fields (`asOf` in `YYYY-MM-DD`, `ruleRef`, `scenarios`, `breakEven`, `sensitivity`, `provenanceMap`, `missingEvidence`, `evidenceItems`), enforces currency consistency across all `MoneyInputDto` fields, attaches `SCENARIO_DISCLAIMER_TEXT`, freezes the per-request `NumberTokenRegistry`, and excludes `userId`, `caseId`, `revisionId`, `runId`, `email`, and secrets.
+   - `sanitizeUntrustedText` strips ASCII control characters, escapes `<`/`>` (`&lt;`/`&gt;`) to prevent `<UNTRUSTED_EVIDENCE_DATA>` delimiter breakout, neutralizes `{{`/`}}` (`{ {`/`} }`) to prevent `{{N:...}}` token spoofing, runs `redactString`, and deterministically truncates summaries (`MAX_EVIDENCE_SUMMARY_LENGTH = 400`, `MAX_EVIDENCE_ITEMS = 20`).
+5. **Versioned Prompt Registry (`packages/ai/src/prompts/`):**
+   - `PromptRegistry` (`DEFAULT_PROMPT_REGISTRY`) registers SemVer `X.Y.Z` templates keyed by `${id}@${version}`, rejects duplicates and post-`freeze()` mutations, and resolves the highest SemVer when `version` is omitted.
+   - `MEMO_DRAFT_V1_TEMPLATE` (`memo_draft@1.0.0`) encodes `AIR-01`–`AIR-11`, `<UNTRUSTED_EVIDENCE_DATA>` security-boundary framing, and `MEMO_DRAFT_V1_SCHEMA` (`additionalProperties: false`, `disclaimerAcknowledged: true`).
+6. **Architectural Boundaries & Deferred Work:**
+   - **Deferred to STEP-020 (Unauthorized):** Full post-generation memo grounding validator (`AIR-01`–`AIR-11` semantic/token/provenance verification).
+   - **Deferred to STEP-021+ (Unauthorized):** Real LLM vendor adapters, HTTP/SDK integrations, API endpoints, database migrations, and memo UI workflows.
