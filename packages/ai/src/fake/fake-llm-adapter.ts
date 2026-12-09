@@ -104,7 +104,6 @@ function buildDeterministicMemoDraft(userPrompt: string): MemoDraftOutput {
   const tokens = extractTokensFromUserPrompt(userPrompt);
   const missingEvidence = extractMissingEvidenceFromPrompt(userPrompt);
   const hasUncertainty = userPrompt.includes('hasUncertainty: true');
-  const digest = sha256Hex(userPrompt).slice(0, 12);
 
   const pickToken = (keyPart: string): string | undefined =>
     tokens.find((t) => t.includes(keyPart));
@@ -124,7 +123,7 @@ function buildDeterministicMemoDraft(userPrompt: string): MemoDraftOutput {
   const sensitivityRefs = [topSensitivity].filter((t): t is string => t !== undefined);
 
   return {
-    summary: `Illustrative deterministic memo summary (${digest}) grounded in ${summaryRefs.length > 0 ? summaryRefs[0] : 'supplied scenario inputs'}.`,
+    summary: `Illustrative deterministic memo summary grounded in ${summaryRefs.length > 0 ? summaryRefs[0] : 'supplied scenario inputs'}.`,
     sections: [
       {
         heading: 'executive_summary',

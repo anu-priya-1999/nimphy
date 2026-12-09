@@ -31,5 +31,12 @@ describe('@nimphy/ai Public Entrypoint', () => {
 
     expect(RootAi.FakeLlmAdapter).toBeDefined();
     expect(RootAi.FAKE_LLM_DEFAULT_MODEL_ID).toBe('fake-deterministic-v1');
+
+    expect(RootAi.MEMO_VALIDATION_ISSUE_CODES).toBeDefined();
+    expect(RootAi.PROHIBITED_LANGUAGE_RULES).toBeDefined();
+    expect(RootAi.TRIVIAL_NUMBER_WHITELIST_DESCRIPTION).toBeDefined();
+    expect(RootAi.normalizeForPolicyScan).toBeDefined();
+    expect(RootAi.validateMemoDraft).toBeDefined();
+    expect(RootAi.validateMemoDraftResult).toBeDefined();
   });
 });

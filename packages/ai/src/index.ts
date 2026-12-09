@@ -101,3 +101,19 @@ export {
   type FakeLlmRecordedCall,
   FakeLlmAdapter,
 } from './fake';
+
+// Deterministic Memo Validator
+export {
+  MEMO_VALIDATION_ISSUE_CODES,
+  type MemoValidationIssueCode,
+  type MemoValidationIssue,
+  type MemoValidatorInput,
+  type ValidatedMemoDraft,
+  type MemoValidationResult,
+  TRIVIAL_NUMBER_WHITELIST_DESCRIPTION,
+  PROHIBITED_LANGUAGE_RULES,
+  type ProhibitedLanguageRule,
+  normalizeForPolicyScan,
+  validateMemoDraft,
+  validateMemoDraftResult,
+} from './validator';
