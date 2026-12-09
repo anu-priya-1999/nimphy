@@ -117,3 +117,27 @@ export {
   validateMemoDraft,
   validateMemoDraftResult,
 } from './validator';
+
+// Deterministic AI Evaluation Harness
+export {
+  MEMO_EVAL_CORPUS_VERSION,
+  MEMO_EVAL_CATEGORIES,
+  type MemoEvalCategory,
+  type MemoEvalPreconditionErrorCode,
+  type MemoEvalExpectedOutcome,
+  type MemoEvalInputSource,
+  type MemoEvalCase,
+  type MemoEvalCaseClassification,
+  type MemoEvalCaseResult,
+  type BinaryClassificationMetrics,
+  type IssueCodeMetrics,
+  type CategoryEvalSummary,
+  type MemoEvalReport,
+  type RunMemoEvaluationOptions,
+  MEMO_EVAL_CORPUS,
+  validateEvalCorpus,
+  computeBinaryClassificationMetrics,
+  evaluateMemoCase,
+  runMemoEvaluation,
+  formatMemoEvaluationSummary,
+} from './eval';

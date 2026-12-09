@@ -29,6 +29,7 @@
     "rule-pack:publish": "node scripts/publish-rule-pack.mjs",
     "test:differential": "vitest run tests/differential",
     "test:mutation:calc-engine": "stryker run stryker.calc-engine.config.mjs",
+    "eval:ai": "node scripts/run-ai-eval.mjs",
     "test:watch": "vitest"
   },
   "devDependencies": {
