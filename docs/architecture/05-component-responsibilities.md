@@ -59,13 +59,13 @@ Related: [03](03-architecture-principles.md) (dependency rule), [06](06-database
 
 ## M-06 `documents` (D + I)
 
-- **Responsibility:** assemble Dossier structure (D, pure) and render Markdown/PDF (I).
-- **Inputs:** run, revision, memo, rule ref, disclaimers. **Outputs:** Markdown string, PDF bytes, content hash.
-- **Owned data:** `dossiers`.
-- **Dependencies:** `domain`; renderer behind `PdfPort` (ADR-012 **OPEN**); storage port.
-- **Errors:** `RENDER_FAILED`, `ASSEMBLY_INCOMPLETE`.
-- **Security:** escape all user text in Markdown/HTML before rendering; no remote fetches during render (SSRF), no external fonts/images at render time.
-- **Tests:** snapshot tests on Markdown; PDF smoke test (page count, text contains key figures).
+- **Responsibility:** assemble Dossier structure (D, pure) and render Markdown/PDF (Markdown D, pure in STEP-022A; PDF I, deferred to STEP-023).
+- **Inputs:** `DossierAssemblyInput` (business case metadata, calculation run snapshot, rule ref, validated `memo_draft@1.0.0` snapshot, provenance, missing evidence, disclaimers, optional evidence items and trace). **Outputs:** deeply frozen `DossierDocument` (`schemaVersion: '1.0.0'`), deterministic Markdown string (`MARKDOWN_RENDERER_VERSION: '1.0.0'`), canonical `contentHash` (`sha256:...`), and (deferred) PDF bytes.
+- **Owned data:** `dossiers` (persistence deferred).
+- **Dependencies:** `domain` only (`@nimphy/domain`) for pure assembly, Markdown rendering, and canonical hashing; renderer behind `PdfPort` (ADR-012 **OPEN**) and storage port (ADR-013 **OPEN**) deferred.
+- **Errors:** `ASSEMBLY_INCOMPLETE`, `ASSEMBLY_INCONSISTENT`, `DOSSIER_SCHEMA_UNSUPPORTED`, `RENDER_FAILED`, `DOSSIER_HASH_ERROR`.
+- **Security:** escape all untrusted user text, memo prose, evidence summaries, and `sourceRef` values in Markdown before rendering; render `sourceRef` as escaped plain text (never clickable links); no remote fetches during render (SSRF), no external fonts/images at render time.
+- **Tests:** assembly invariant tests (run/memo/revision consistency, immutability, unreachable break-even, sensitivity order preservation), adversarial Markdown XSS/link/fence/heading injection tests, and byte-identical determinism + canonical hash tests.
 
 ## M-07 `payments` (A + I)
 
