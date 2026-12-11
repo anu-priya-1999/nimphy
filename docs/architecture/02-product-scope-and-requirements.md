@@ -53,7 +53,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | FR-011 | Missing-evidence report: list fields lacking evidence or relying on estimates/assumptions | P0 | Appears in UI, memo, dossier |
 | FR-012 | AI explanation and Memo grounded in Calculation Run output and Evidence Items | P0 | Output validator (doc 09) rejects ungrounded numbers |
 | FR-013 | Dossier generation in Markdown and PDF from a specific run + memo | P0 | Deterministic section order; hash stored |
-| FR-014 | Free preview of dossier (watermarked or truncated; **OPEN** OQ-004) | P1 | Preview never contains paid-only content |
+| FR-014 | Free preview of dossier (OQ-004 **Closed 2026-12-10**: executive summary, headline metrics, high-level break-even, missing-evidence warnings, disclaimers; excludes paid content server-side) | P1 | Preview never contains paid-only content and never triggers paid AI generation |
 | FR-015 | PayPal checkout: server creates the order; the buyer approves at PayPal; the **server** performs the single capture (EP-023) after reading PayPal's state; no client-trusted success and no second capture initiator | P0 | Doc 08 §3; single-capture-path test; concurrent double-capture test |
 | FR-016 | Webhook endpoint verifies the PayPal signature server-side **before storing**, persists verified events, processes them in a separate atomic transaction with explicit status, retries failures safely, and never treats a duplicate id as proof of success; entitlement granted exactly once | P0 | Doc 08 §5; forged, duplicate-after-failure, concurrent, crash and poison-event tests |
 | FR-017 | Export endpoints enforce Entitlement server-side | P0 | 402/403 without entitlement |
@@ -121,8 +121,8 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 |---|---|---|
 | OQ-001 | Do the real repository, research register, and validation report exist elsewhere, and do they contradict this package? | OPEN — requires explicit decision |
 | OQ-002 | Which persona is the primary buyer? | OPEN |
-| OQ-003 | One dossier per case revision, or per case with unlimited regeneration? | OPEN |
-| OQ-004 | What is free vs paid (preview vs export)? | OPEN |
+| OQ-003 | One dossier per case revision, or per case with unlimited regeneration? | **Closed (2026-12-10):** Immutable, versioned dossier snapshot associated with a specific calculation run (`calculation_runs.id`). Regeneration must create a distinct version and must never overwrite an existing dossier artifact. |
+| OQ-004 | What is free vs paid (preview vs export)? | **Closed (2026-12-10):** Adopt the freemium split. Free preview includes the executive summary, headline financial metrics, high-level break-even information, missing-evidence warnings, and disclaimers. Paid content includes detailed scenarios, sensitivity analysis, calculation trace, full evidence, and memo content. Exclusion is enforced server-side; free preview must not trigger paid AI generation. |
 | OQ-005 | Which marketplaces and formats are in MVP? | OPEN |
 | OQ-006 | Source of truth and refresh cadence for official royalty/cost rules | OPEN |
 | OQ-007 | Refund policy and entitlement behaviour on refund/reversal | OPEN |

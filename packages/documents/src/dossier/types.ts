@@ -158,13 +158,13 @@ export type DossierBreakEvenInput =
       readonly units: number;
       readonly revenue: DossierMoneyInput;
       readonly fixedCost: DossierMoneyInput;
-      readonly unitContribution: DossierMoneyInput;
+      readonly unitContribution: DossierMoneyInput | null;
     }
   | {
       readonly reachable: false;
       readonly unreachableReason: DossierBreakEvenUnreachableReason;
       readonly fixedCost: DossierMoneyInput;
-      readonly unitContribution: DossierMoneyInput;
+      readonly unitContribution: DossierMoneyInput | null;
     };
 
 export type DossierBreakEvenSnapshot =
@@ -173,13 +173,13 @@ export type DossierBreakEvenSnapshot =
       readonly units: number;
       readonly revenue: DossierMoneySnapshot;
       readonly fixedCost: DossierMoneySnapshot;
-      readonly unitContribution: DossierMoneySnapshot;
+      readonly unitContribution: DossierMoneySnapshot | null;
     }
   | {
       readonly reachable: false;
       readonly unreachableReason: DossierBreakEvenUnreachableReason;
       readonly fixedCost: DossierMoneySnapshot;
-      readonly unitContribution: DossierMoneySnapshot;
+      readonly unitContribution: DossierMoneySnapshot | null;
     };
 
 export interface DossierSensitivityDriverInput {

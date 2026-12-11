@@ -45,3 +45,14 @@ Implement a deterministic, offline evaluation harness in `@nimphy/ai` (`packages
 
 - Measures deterministic rule-validation behavior on synthetic fixtures only; does not evaluate semantic fluency, real LLM provider quality, or model-as-judge rubrics.
 - No real LLM provider adapters, prompt optimization, memo API routes, persistence migrations, or UI changes.
+
+---
+
+## 6. STEP-021 Remaining Prerequisites Addendum (2026-12-10)
+
+Completed narrowly scoped prerequisites prior to STEP-022B:
+
+- **Migration 004 (`packages/persistence/migrations/004_memos_and_ai_invocations.sql`):** Immutable `memos` table and content-free `ai_invocations` telemetry table with least-privilege `nimphy_app` grants and fail-closed `IS DISTINCT FROM 'on'` purge trigger.
+- **`PgMemoRepository` (`packages/persistence/src/memos/`):** Ownership-isolated memo queries, immutable insert, and AI invocation telemetry/cap counting.
+- **EP-011 (`POST /api/v1/runs/{runId}/memos`) & EP-012 (`GET /api/v1/memos/{memoId}`):** Idempotent memo generation with 1 validation retry (`ERR-AI-002`), daily invocation budget cap (`ERR-AI-003`), ADR-017 fail-closed production AI disablement (`FakeLlmAdapter` restricted to dev/test; `ERR-AI-001` in production), and `unitContributionMinor: null` preservation.
+- **Memo UI (`apps/web/components/domain/memo-view.tsx`, `apps/web/app/cases/[id]/runs/[runId]/memo/page.tsx`):** Disclaimer banner, ADR-017 production notice, and memo display.

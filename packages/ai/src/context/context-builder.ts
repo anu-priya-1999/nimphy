@@ -231,10 +231,13 @@ function registerBreakEvenTokens(
     'breakEven.fixedCost',
     validateAndParseMoney(be.fixedCost, currency, 'breakEven.fixedCost'),
   );
-  const unitContributionEntry = registry.registerMoney(
-    'breakEven.unitContribution',
-    validateAndParseMoney(be.unitContribution, currency, 'breakEven.unitContribution'),
-  );
+  const unitContributionEntry =
+    be.unitContribution === null
+      ? null
+      : registry.registerMoney(
+          'breakEven.unitContribution',
+          validateAndParseMoney(be.unitContribution, currency, 'breakEven.unitContribution'),
+        );
 
   if (be.reachable) {
     if (typeof be.units !== 'number' || !Number.isSafeInteger(be.units) || be.units < 0) {
@@ -250,7 +253,7 @@ function registerBreakEvenTokens(
       unitsToken: unitsEntry.token,
       revenueToken: revenueEntry.token,
       fixedCostToken: fixedCostEntry.token,
-      unitContributionToken: unitContributionEntry.token,
+      unitContributionToken: unitContributionEntry?.token ?? null,
     });
   }
 
@@ -267,7 +270,7 @@ function registerBreakEvenTokens(
     reachable: false,
     unreachableReason: be.unreachableReason,
     fixedCostToken: fixedCostEntry.token,
-    unitContributionToken: unitContributionEntry.token,
+    unitContributionToken: unitContributionEntry?.token ?? null,
   });
 }
 

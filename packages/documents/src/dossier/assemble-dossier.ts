@@ -185,11 +185,10 @@ function toBreakEvenSnapshot(
   assertRecord(input, 'run.breakEven');
   const reachable = assertBoolean(input.reachable, 'run.breakEven.reachable');
   const fixedCost = toMoneySnapshot(input.fixedCost, expectedCurrency, 'run.breakEven.fixedCost');
-  const unitContribution = toMoneySnapshot(
-    input.unitContribution,
-    expectedCurrency,
-    'run.breakEven.unitContribution',
-  );
+  const unitContribution =
+    input.unitContribution === null
+      ? null
+      : toMoneySnapshot(input.unitContribution, expectedCurrency, 'run.breakEven.unitContribution');
 
   if (reachable) {
     const units = assertNonNegativeSafeInt(

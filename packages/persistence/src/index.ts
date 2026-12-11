@@ -124,10 +124,28 @@ export type {
   GetRunByIdForUserInput,
   CalculationRepository,
 } from './calculations/types';
-export type {
-  IdempotencyClaimResult,
-  IdempotencyClaimInput,
-  IdempotencyCompleteInput,
-  IdempotencyReleaseInput,
-  IdempotencyRepository,
+export {
+  IdempotencyClaimLostError,
+  type IdempotencyClaimResult,
+  type IdempotencyClaimInput,
+  type IdempotencyCompleteInput,
+  type IdempotencyReleaseInput,
+  type IdempotencyRepository,
 } from './idempotency/types';
+
+// Memos & AI Invocations Repository (STEP-021)
+export {
+  PgMemoRepository,
+  createPgMemoRepository,
+  createPgMemoRepositoryForTransaction,
+} from './memos/memo-repository';
+export type {
+  MemoValidationStatus,
+  AiInvocationOutcome,
+  MemoRecord,
+  MemoWithRunContext,
+  InsertMemoInput,
+  AiInvocationRecord,
+  RecordAiInvocationInput,
+  MemoRepository,
+} from './memos/types';

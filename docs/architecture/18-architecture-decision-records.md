@@ -158,10 +158,10 @@ Status: OPEN — requires explicit decision. Defence-in-depth vs added complexit
 Status: OPEN — requires explicit decision. (a) Keep ADRs in this file; (b) split into `docs/adr/NNNN-*.md`. Also: if a pre-existing repository, research register, or validation report exists, reconcile this package against it and record superseded decisions here. **Re-checked 2026-11-03 and 2026-11-04: none exists in the workspace**; the only extra inputs are owner-stated predecessor plans, reconciled in doc 01 §12 (ADR-022).
 
 ## ADR-017 AI provider and model — OPEN
-Status: OPEN — requires explicit decision. Select via the evaluation set (quality, grounding pass-rate, cost, latency, data-retention terms).
+Status: OPEN — production provider selection explicitly deferred (owner direction, 2026-12-10). Do not select or integrate a production AI provider yet; select later via the evaluation set (quality, grounding pass-rate, cost, latency, data-retention terms). Until a provider is evaluated and explicitly approved, `FakeLlmAdapter` remains restricted to development and automated tests, and production AI generation must remain disabled.
 
 ## ADR-018 Entitlement scope and refund policy — OPEN
-Status: OPEN — requires explicit decision (OQ-003, OQ-007). Options: per case; per revision; per case with N regenerations; revoke vs flag on refund.
+Status: OPEN — requires explicit decision (OQ-007). Options: per case; per revision; per case with N regenerations; revoke vs flag on refund. (Note: OQ-003 dossier cardinality/lifecycle was closed 2026-12-10: use an immutable, versioned dossier snapshot associated with a specific calculation run; regeneration creates a distinct version and never overwrites an existing dossier artifact.)
 
 ---
 

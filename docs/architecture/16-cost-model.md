@@ -35,7 +35,7 @@ Let, for one sold dossier at price `P` (minor units, currency c):
 
 **Break-even dossiers per month** `= ceil(fixed_monthly_costs / contribution_per_dossier)`, valid only if contribution > 0.
 
-**Free-use cost:** free users trigger calculations (cheap) and possibly memo generation (not cheap). Decision (OPEN, OQ-004): whether memos are available pre-purchase. Default proposal: memo generation requires sign-in and is capped per case/day so that `free_user_ai_cost ≤ acquisition_budget_per_user` (budget is a business decision, unset).
+**Free-use cost (OQ-004 Closed 2026-12-10):** free users trigger calculations (cheap) and receive the free preview (executive summary, headline financial metrics, high-level break-even information, missing-evidence warnings, and disclaimers). Free preview **must not** trigger paid AI generation, and memo content is excluded from free preview server-side. Paid memo generation requires sign-in and is capped per case/day so that AI cost remains bounded.
 
 Illustrative worksheet (all inputs are **placeholders to be filled with verified values**):
 
@@ -83,5 +83,5 @@ RISK-017 (AI cost overrun), RISK-018 (free-tier limits invalidate architecture),
 
 1. Look up and date-stamp: PayPal fee schedule, chosen host/DB/AI tiers.
 2. Measure tokens per memo using the evaluation set.
-3. Decide OQ-004 (free vs paid boundaries).
+3. OQ-004 (free vs paid boundaries) **Closed 2026-12-10**: server-side freemium split enforced; free preview never triggers paid AI generation.
 4. Decide whether to run S-0 first (OQ-008).

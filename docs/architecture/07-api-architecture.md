@@ -40,7 +40,7 @@ Related: [05](05-component-responsibilities.md), [06](06-database-architecture-a
 | EP-010 | `GET /runs/{runId}` | owner | Results (+ `?include=trace`) | n/a |
 | EP-011 | `POST /runs/{runId}/memos` | owner | Generate memo | `Idempotency-Key` required |
 | EP-012 | `GET /memos/{memoId}` | owner | Read memo | n/a |
-| EP-013 | `GET /runs/{runId}/dossier/preview` | owner | Free preview (**OPEN** OQ-004) | n/a |
+| EP-013 | `GET /runs/{runId}/dossier/preview` | owner | Free preview (OQ-004 closed 2026-12-10: server-side exclusion of paid content; never triggers paid AI generation) | n/a |
 | EP-014 | `GET /rule-packs/{packId}` | user | Read pack used by a run | n/a |
 | EP-015 | `GET /price-points/active` | user | Current price(s) | n/a |
 | EP-016 | `POST /cases/{caseId}/orders` | owner | Create local order + PayPal order; returns approval URL | `Idempotency-Key` required |
@@ -206,7 +206,7 @@ Response `200` (stable API DTO mapped from `TEST_EBOOK_STANDARD` `1.0.0` golden 
   "createdAt": "2026-11-28T12:00:00.000Z"
 }
 ```
-(Scenario values match `golden-scenario-cases.json` `golden_scen_ebook_low_per_unit`, `golden_scen_ebook_base_per_unit`, `golden_scen_ebook_high_per_unit` under `TEST_EBOOK_STANDARD` `1.0.0`; sensitivity entry illustrates `golden_sens_ebook_01_all_three` at 500-unit baseline from `golden-sensitivity-cases.json`. When `breakEven.reachable === false`, `unreachableReason` is `"ZERO_CONTRIBUTION" | "NEGATIVE_CONTRIBUTION"` and `units` and `revenue` are omitted.)
+(Scenario values match `golden-scenario-cases.json` `golden_scen_ebook_low_per_unit`, `golden_scen_ebook_base_per_unit`, `golden_scen_ebook_high_per_unit` under `TEST_EBOOK_STANDARD` `1.0.0`; sensitivity entry illustrates `golden_sens_ebook_01_all_three` at 500-unit baseline from `golden-sensitivity-cases.json`. When `breakEven.reachable === false`, `unreachableReason` is `"ZERO_CONTRIBUTION" | "NEGATIVE_CONTRIBUTION"`, `units` and `revenue` are omitted, and `unitContributionMinor` may be `null` — preserved as `null` throughout application and document boundaries without fabricating zero.)
 
 **EP-010 Read calculation run**
 

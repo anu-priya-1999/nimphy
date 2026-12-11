@@ -126,6 +126,26 @@ describe('renderDossierMarkdown', () => {
     expect(markdown).toContain('- **Unreachable Reason:** ZERO\\_CONTRIBUTION');
   });
 
+  it('renders explicit unavailability when breakEven.unitContribution is null', () => {
+    const input = createValidDossierInput();
+    input.run = {
+      ...input.run,
+      breakEven: {
+        reachable: false,
+        unreachableReason: 'NEGATIVE_CONTRIBUTION',
+        fixedCost: { amountMinor: 200000, currency: 'USD', formatted: '2000.00 USD' },
+        unitContribution: null,
+      },
+    };
+
+    const dossier = assembleDossier(input);
+    const { markdown } = renderDossierMarkdown(dossier);
+
+    expect(markdown).toContain('- **Status:** Unreachable');
+    expect(markdown).toContain('- **Unit Contribution:** Unavailable');
+    expect(markdown).not.toContain('- **Unit Contribution:** 0.00 USD');
+  });
+
   it('resolves memo headings safely against Object.prototype keys (toString, constructor, valueOf)', () => {
     const input = createValidDossierInput();
     input.memo = {

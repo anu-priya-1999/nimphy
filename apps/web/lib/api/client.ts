@@ -370,3 +370,15 @@ export async function getRulePackApi(
     signal: options?.signal,
   });
 }
+
+export async function generateMemoApi<TMemo>(
+  runId: string,
+  options: { readonly idempotencyKey: string; readonly signal?: AbortSignal },
+): Promise<TMemo> {
+  return requestJson<TMemo>(`/api/v1/runs/${encodeURIComponent(runId)}/memos`, {
+    method: 'POST',
+    idempotencyKey: options.idempotencyKey,
+    body: {},
+    signal: options.signal,
+  });
+}

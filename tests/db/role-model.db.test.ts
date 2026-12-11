@@ -419,11 +419,11 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
   });
 
   it('successfully applies migrations using non-superuser migration login via SET ROLE nimphy_migrator', async () => {
-    // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001, 002 & 003
+    // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001–004
     const report = await runMigrations(migratorLoginPool, { migrationsDir: MIGRATIONS_DIR });
 
-    expect(report.totalMigrations).toBe(3);
-    expect(report.appliedCount).toBe(3);
+    expect(report.totalMigrations).toBe(4);
+    expect(report.appliedCount).toBe(4);
     expect(report.skippedCount).toBe(0);
     expect(report.migrations[0]?.name).toBe('initial_schema');
     expect(report.migrations[0]?.status).toBe('applied');
@@ -431,6 +431,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
     expect(report.migrations[1]?.status).toBe('applied');
     expect(report.migrations[2]?.name).toBe('calculations_and_rule_pack_publishing');
     expect(report.migrations[2]?.status).toBe('applied');
+    expect(report.migrations[3]?.name).toBe('memos_and_ai_invocations');
+    expect(report.migrations[3]?.status).toBe('applied');
 
     // Confirm metadata was recorded in nimphy_meta.schema_migrations
     const client = await migratorLoginPool.connect();
@@ -439,13 +441,15 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       const res = await client.query(
         'SELECT version, name FROM nimphy_meta.schema_migrations ORDER BY version ASC;',
       );
-      expect(res.rows).toHaveLength(3);
+      expect(res.rows).toHaveLength(4);
       expect(res.rows[0].version).toBe(1);
       expect(res.rows[0].name).toBe('initial_schema');
       expect(res.rows[1].version).toBe(2);
       expect(res.rows[1].name).toBe('idempotency_keys');
       expect(res.rows[2].version).toBe(3);
       expect(res.rows[2].name).toBe('calculations_and_rule_pack_publishing');
+      expect(res.rows[3].version).toBe(4);
+      expect(res.rows[3].name).toBe('memos_and_ai_invocations');
     } finally {
       await client.query('RESET ROLE;').catch(() => {});
       client.release();
@@ -478,6 +482,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       `);
       const tableNames = tablesRes.rows.map((r) => r.tablename);
       expect(tableNames).toEqual([
+        'ai_invocations',
         'app_users',
         'audit_log',
         'business_cases',
@@ -485,6 +490,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
         'case_revisions',
         'evidence_items',
         'idempotency_keys',
+        'memos',
         'revision_rule_pack_selections',
         'rule_packs',
         'schema_migrations',
@@ -956,8 +962,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
 
         try {
           const rep = await runMigrations(migTargetPool, { migrationsDir: MIGRATIONS_DIR });
-          expect(rep.appliedCount).toBe(3);
-          expect(rep.totalMigrations).toBe(3);
+          expect(rep.appliedCount).toBe(4);
+          expect(rep.totalMigrations).toBe(4);
         } finally {
           await migTargetPool.end();
         }

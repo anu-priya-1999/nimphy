@@ -225,7 +225,9 @@ function validateDossierForRender(dossier: unknown): asserts dossier is DossierD
     assertRenderString(dossier.breakEven.unreachableReason, 'dossier.breakEven.unreachableReason');
   }
   assertRenderMoney(dossier.breakEven.fixedCost, 'dossier.breakEven.fixedCost');
-  assertRenderMoney(dossier.breakEven.unitContribution, 'dossier.breakEven.unitContribution');
+  if (dossier.breakEven.unitContribution !== null) {
+    assertRenderMoney(dossier.breakEven.unitContribution, 'dossier.breakEven.unitContribution');
+  }
 
   // sensitivity
   assertRenderRecord(dossier.sensitivity, 'dossier.sensitivity');
@@ -468,9 +470,11 @@ export function renderDossierMarkdown(dossier: DossierDocument): RenderedDossier
     );
   }
   lines.push(`- **Fixed Cost:** ${escapeMarkdownInline(dossier.breakEven.fixedCost.formatted)}`);
-  lines.push(
-    `- **Unit Contribution:** ${escapeMarkdownInline(dossier.breakEven.unitContribution.formatted)}`,
-  );
+  const unitContributionText =
+    dossier.breakEven.unitContribution === null
+      ? 'Unavailable'
+      : escapeMarkdownInline(dossier.breakEven.unitContribution.formatted);
+  lines.push(`- **Unit Contribution:** ${unitContributionText}`);
   lines.push('');
 
   // 7. Sensitivity Analysis

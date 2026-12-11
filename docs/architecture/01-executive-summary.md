@@ -40,7 +40,7 @@ flowchart LR
   G --> H[Export PDF + Markdown]
 ```
 
-Whether preview is free and export is paid, or the reverse, is **OPEN** (OQ-004). The default assumed throughout: calculation and preview are free (rate-limited); full export is gated by entitlement.
+Freemium boundary (**Closed 2026-12-10**, OQ-004): free preview includes the executive summary, headline financial metrics, high-level break-even information, missing-evidence warnings, and disclaimers; paid content includes detailed scenarios, sensitivity analysis, calculation trace, full evidence, and memo content. Exclusion is enforced server-side, and free preview must not trigger paid AI generation.
 
 ## 7. Business model hypotheses
 

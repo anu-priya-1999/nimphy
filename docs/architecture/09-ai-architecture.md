@@ -1,6 +1,6 @@
 # 09 — AI Architecture
 
-Related: [02](02-product-scope-and-requirements.md) (FR-012), [05](05-component-responsibilities.md) (M-05), [12](12-testing-and-ai-evaluation.md), [11](11-security-and-privacy-architecture.md). Provider and model choice: **OPEN** (ADR-007 covers the abstraction, not the vendor).
+Related: [02](02-product-scope-and-requirements.md) (FR-012), [05](05-component-responsibilities.md) (M-05), [12](12-testing-and-ai-evaluation.md), [11](11-security-and-privacy-architecture.md). Provider and model choice: **OPEN** (ADR-017 — production provider selection is explicitly deferred until evaluated and approved; `FakeLlmAdapter` is restricted to development and automated tests, and production AI generation remains disabled; ADR-007 covers the abstraction, not the vendor).
 
 ## 1. Use cases
 

@@ -41,13 +41,13 @@ export type ContextBreakEvenInput =
       readonly units: number;
       readonly revenue: MoneyInputDto;
       readonly fixedCost: MoneyInputDto;
-      readonly unitContribution: MoneyInputDto;
+      readonly unitContribution: MoneyInputDto | null;
     }
   | {
       readonly reachable: false;
       readonly unreachableReason: BreakEvenUnreachableReason;
       readonly fixedCost: MoneyInputDto;
-      readonly unitContribution: MoneyInputDto;
+      readonly unitContribution: MoneyInputDto | null;
     };
 
 export interface ContextSensitivityDriverInput {
@@ -117,7 +117,7 @@ export interface SanitizedModelContext {
     readonly unitsToken?: string;
     readonly revenueToken?: string;
     readonly fixedCostToken: string;
-    readonly unitContributionToken: string;
+    readonly unitContributionToken: string | null;
   };
   readonly sensitivity: {
     readonly rankingMetric: string;

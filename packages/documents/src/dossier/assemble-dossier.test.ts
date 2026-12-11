@@ -139,8 +139,38 @@ describe('assembleDossier', () => {
     expect(dossier.breakEven.reachable).toBe(false);
     if (!dossier.breakEven.reachable) {
       expect(dossier.breakEven.unreachableReason).toBe('NEGATIVE_CONTRIBUTION');
-      expect(dossier.breakEven.unitContribution.amountMinor).toBe(-120);
+      expect(dossier.breakEven.unitContribution?.amountMinor).toBe(-120);
     }
+  });
+
+  it('preserves unitContribution: null without fabricating zero and rejects undefined', () => {
+    const input = createValidDossierInput();
+    input.run = {
+      ...input.run,
+      breakEven: {
+        reachable: false,
+        unreachableReason: 'ZERO_CONTRIBUTION',
+        fixedCost: { amountMinor: 200000, currency: 'USD', formatted: '2000.00 USD' },
+        unitContribution: null,
+      },
+    };
+
+    const dossier = assembleDossier(input);
+    expect(dossier.breakEven.reachable).toBe(false);
+    expect(dossier.breakEven.unitContribution).toBeNull();
+
+    const missingUnitContribution = createValidDossierInput();
+    missingUnitContribution.run = {
+      ...missingUnitContribution.run,
+      breakEven: {
+        reachable: false,
+        unreachableReason: 'ZERO_CONTRIBUTION',
+        fixedCost: { amountMinor: 200000, currency: 'USD', formatted: '2000.00 USD' },
+        // @ts-expect-error testing runtime rejection of undefined unitContribution
+        unitContribution: undefined,
+      },
+    };
+    expect(() => assembleDossier(missingUnitContribution)).toThrow(DossierAssemblyIncompleteError);
   });
 
   it('preserves missing-evidence disclosures and rejects omission', () => {

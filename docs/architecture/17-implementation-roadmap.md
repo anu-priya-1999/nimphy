@@ -119,8 +119,8 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 ### STEP-020 Memo validator
 - **Scope:** schema, number-grounding, prohibited-language, coverage checks. **Depends:** 019. **Tests:** exhaustive validator unit tests incl. injection strings. **Exit:** validator rejects all adversarial fixtures. **Docs:** 09, 12.
 
-### STEP-021 Real provider adapter, memo API + UI, budgets
-- **Scope:** migration for `memos` and `ai_invocations`; EP-011/012, adapter (ADR-017), budget caps, evaluation harness + dataset v1. **Depends:** 020. **Tests:** eval gates (doc 12 §9). **Exit:** eval report stored. **Docs:** 09, 12, 16 (measured tokens).
+### STEP-021 Memo persistence, API + UI, budgets, and evaluation harness
+- **Scope:** migration for `memos` and `ai_invocations`; EP-011/012, ADR-017 interim guard (`FakeLlmAdapter` restricted to development and automated tests; production AI generation disabled until a production provider is evaluated and explicitly approved), budget caps, evaluation harness + dataset v1. **Depends:** 020. **Tests:** eval gates (doc 12 §9). **Exit:** eval report stored. **Docs:** 09, 12, 16 (measured tokens).
 
 ### STEP-022 Dossier assembly (Markdown)
 - **Scope:** migration for `dossiers`; `documents` assembly, rendering, hash, EP-013 preview, disclaimers. **Depends:** 013, 021. **Tests:** snapshot; paid content absent from preview. **Docs:** DESIGN.md.
@@ -190,10 +190,10 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 | OQ-013 licence; OQ-014 carry-over candidates; ADR-010 hosting | STEP-001 (licence, CI vendor), preview deployments |
 | ADR-015 migration tool | STEP-010 |
 | ADR-011 identity provider | STEP-011 |
-| ADR-017 AI provider and model | STEP-021 |
+| ADR-017 AI provider and model (OPEN — production selection explicitly deferred 2026-12-10; `FakeLlmAdapter` dev/test only; production AI generation disabled) | Before enabling production AI generation |
 | ADR-012 PDF renderer, ADR-013 dossier storage | STEP-023 |
-| ADR-018 / OQ-003 / OQ-007 entitlement scope and refund policy | STEP-024 (default) and STEP-029 (final) |
-| OQ-004 free vs paid boundary | STEP-022 |
+| ADR-018 / OQ-007 entitlement scope and refund policy (OQ-003 dossier cardinality/lifecycle closed 2026-12-10) | STEP-024 (default) and STEP-029 (final) |
+| OQ-004 free vs paid boundary (**Closed 2026-12-10**) | STEP-022 |
 | OQ-005 marketplaces/formats; OQ-006 rule sourcing | STEP-004 (schema), before any real Rule Pack |
 | OQ-008 concierge gate | before STEP-025 (recommended) |
 | OQ-011 legal retention; OQ-009 tax; legal review | STEP-030 (age-based redaction stays off), STEP-033 |

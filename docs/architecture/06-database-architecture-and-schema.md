@@ -177,11 +177,14 @@ create table dossiers (
   id uuid primary key default gen_random_uuid(),
   run_id uuid not null references calculation_runs(id) on delete cascade,
   memo_id uuid references memos(id) on delete set null,
+  version int not null check (version >= 1),
   format text not null check (format in ('markdown','pdf')),
   content_hash text not null,
   storage_key text,                    -- null if regenerated on demand (OPEN, ADR-013)
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (run_id, format, version)
 );
+-- OQ-003 (Closed 2026-12-10): immutable, versioned dossier snapshot per calculation run; regeneration creates a distinct version and never overwrites an existing dossier artifact.
 
 create table price_points (
   id uuid primary key default gen_random_uuid(),
@@ -277,7 +280,7 @@ create table audit_log (               -- no foreign keys; ids and codes only, n
 create index on audit_log (entity_type, entity_id);
 ```
 
-Entitlement scope (per case vs per revision vs regeneration rights) remains **OPEN** (OQ-003, ADR-018); per-case is the default encoded above.
+Dossier cardinality/lifecycle is **Closed (2026-12-10, OQ-003)**: immutable, versioned dossier snapshots associated with a specific calculation run, where regeneration creates a distinct version and never overwrites an existing dossier artifact. Entitlement scope (per case vs per revision vs regeneration rights) and refund policy remain **OPEN** (ADR-018, OQ-007); per-case is the default encoded above.
 
 ## 5. Constraints worth stating explicitly
 
@@ -290,7 +293,7 @@ Entitlement scope (per case vs per revision vs regeneration rights) remains **OP
 | No active entitlement without a case | `CHECK (status='revoked' or case_id is not null)` — forces phase-1 revocation before a case row can be purged |
 | Tombstone integrity | `CHECK` on `app_users` for `deleted` rows |
 | Payment records survive deletions | `ON DELETE RESTRICT` from `orders.user_id`, `entitlements.user_id/order_id`, `payment_events.order_id`; `SET NULL` for case links |
-| Immutability | triggers or revoked privileges: no UPDATE/DELETE by the application role on `case_revisions`, `calculation_runs`, published `rule_packs`, `audit_log`; `payment_events` may only change processing/redaction columns; DELETE of `case_revisions`/`calculation_runs` is permitted **only** through the purge path (the purge role/function), tested in migrations |
+| Immutability | triggers or revoked privileges: no UPDATE/DELETE by the application role on `case_revisions`, `calculation_runs`, `dossiers`, published `rule_packs`, `audit_log`; `payment_events` may only change processing/redaction columns; DELETE of `case_revisions`/`calculation_runs`/`dossiers` is permitted **only** through the purge path (the purge role/function), tested in migrations |
 | Row-level security as a second line of defence | **OPEN** (ADR-014); application ownership predicates are mandatory regardless |
 
 ## 6. Foreign-key behaviour (complete list)
