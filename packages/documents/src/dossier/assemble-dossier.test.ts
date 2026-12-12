@@ -33,7 +33,7 @@ describe('assembleDossier', () => {
     expect(dossier.presentation.sectionOrder).toEqual(DOSSIER_SECTION_IDS);
     expect(Object.isFrozen(dossier)).toBe(true);
     expect(Object.isFrozen(dossier.scenarios.base)).toBe(true);
-    expect(Object.isFrozen(dossier.memo.content)).toBe(true);
+    expect(Object.isFrozen(dossier.memo?.content)).toBe(true);
   });
 
   it('rejects unsupported dossier schema versions', () => {

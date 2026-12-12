@@ -230,7 +230,7 @@ describe('renderDossierMarkdown', () => {
 
     const badSections = {
       ...base,
-      memo: { ...base.memo, content: { ...base.memo.content, sections: 'not-array' } },
+      memo: { ...base.memo!, content: { ...base.memo!.content, sections: 'not-array' } },
     } as unknown as DossierDocument;
     expect(() => renderDossierMarkdown(badSections)).toThrow(DossierRenderError);
 

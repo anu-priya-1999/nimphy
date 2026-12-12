@@ -138,39 +138,44 @@ function validateDossierForRender(dossier: unknown): asserts dossier is DossierD
     'dossier.presentation.memoHeadingLabels',
   );
 
-  // memo
-  assertRenderRecord(dossier.memo, 'dossier.memo');
-  assertRenderString(dossier.memo.memoId, 'dossier.memo.memoId');
-  assertRenderString(dossier.memo.promptId, 'dossier.memo.promptId');
-  assertRenderString(dossier.memo.promptVersion, 'dossier.memo.promptVersion');
-  assertRenderString(dossier.memo.modelId, 'dossier.memo.modelId');
-  assertRenderRecord(dossier.memo.content, 'dossier.memo.content');
-  assertRenderString(dossier.memo.content.summary, 'dossier.memo.content.summary');
+  // memo (null when no AI memo is attached)
+  if (dossier.memo !== null) {
+    assertRenderRecord(dossier.memo, 'dossier.memo');
+    assertRenderString(dossier.memo.memoId, 'dossier.memo.memoId');
+    assertRenderString(dossier.memo.promptId, 'dossier.memo.promptId');
+    assertRenderString(dossier.memo.promptVersion, 'dossier.memo.promptVersion');
+    assertRenderString(dossier.memo.modelId, 'dossier.memo.modelId');
+    assertRenderRecord(dossier.memo.content, 'dossier.memo.content');
+    assertRenderString(dossier.memo.content.summary, 'dossier.memo.content.summary');
 
-  const sections = assertRenderArray(
-    dossier.memo.content.sections,
-    'dossier.memo.content.sections',
-  );
-  for (let i = 0; i < sections.length; i++) {
-    const sPath = `dossier.memo.content.sections[${i}]`;
-    const section = sections[i];
-    assertRenderRecord(section, sPath);
-    assertRenderString(section.heading, `${sPath}.heading`);
-    const paragraphs = assertRenderArray(section.paragraphs, `${sPath}.paragraphs`);
-    for (let j = 0; j < paragraphs.length; j++) {
-      const pPath = `${sPath}.paragraphs[${j}]`;
-      const paragraph = paragraphs[j];
-      assertRenderRecord(paragraph, pPath);
-      assertRenderString(paragraph.text, `${pPath}.text`);
+    const sections = assertRenderArray(
+      dossier.memo.content.sections,
+      'dossier.memo.content.sections',
+    );
+    for (let i = 0; i < sections.length; i++) {
+      const sPath = `dossier.memo.content.sections[${i}]`;
+      const section = sections[i];
+      assertRenderRecord(section, sPath);
+      assertRenderString(section.heading, `${sPath}.heading`);
+      const paragraphs = assertRenderArray(section.paragraphs, `${sPath}.paragraphs`);
+      for (let j = 0; j < paragraphs.length; j++) {
+        const pPath = `${sPath}.paragraphs[${j}]`;
+        const paragraph = paragraphs[j];
+        assertRenderRecord(paragraph, pPath);
+        assertRenderString(paragraph.text, `${pPath}.text`);
+      }
     }
-  }
 
-  const missingEvidenceNotes = assertRenderArray(
-    dossier.memo.content.missingEvidenceNotes,
-    'dossier.memo.content.missingEvidenceNotes',
-  );
-  for (let i = 0; i < missingEvidenceNotes.length; i++) {
-    assertRenderString(missingEvidenceNotes[i], `dossier.memo.content.missingEvidenceNotes[${i}]`);
+    const missingEvidenceNotes = assertRenderArray(
+      dossier.memo.content.missingEvidenceNotes,
+      'dossier.memo.content.missingEvidenceNotes',
+    );
+    for (let i = 0; i < missingEvidenceNotes.length; i++) {
+      assertRenderString(
+        missingEvidenceNotes[i],
+        `dossier.memo.content.missingEvidenceNotes[${i}]`,
+      );
+    }
   }
 
   // provenance
@@ -384,21 +389,31 @@ export function renderDossierMarkdown(dossier: DossierDocument): RenderedDossier
   // 2. Executive Summary & Validated Memo Narrative
   lines.push(`## 2. ${dossier.presentation.sectionTitles.executive_summary}`);
   lines.push('');
-  lines.push(escapeMarkdownParagraphs(dossier.memo.content.summary));
-  lines.push('');
-  lines.push(
-    `_Memo provenance: ID ${renderSafeInlineCode(dossier.memo.memoId)}, prompt ${renderSafeInlineCode(`${dossier.memo.promptId}@${dossier.memo.promptVersion}`)}, model ${renderSafeInlineCode(dossier.memo.modelId)}._`,
-  );
-  lines.push('');
-
-  for (const section of dossier.memo.content.sections) {
-    const label = resolveMemoHeadingLabel(dossier.presentation.memoHeadingLabels, section.heading);
-    lines.push(`### ${escapeMarkdownInline(label)}`);
+  if (dossier.memo !== null) {
+    lines.push(escapeMarkdownParagraphs(dossier.memo.content.summary));
     lines.push('');
-    for (const paragraph of section.paragraphs) {
-      lines.push(escapeMarkdownParagraphs(paragraph.text));
+    lines.push(
+      `_Memo provenance: ID ${renderSafeInlineCode(dossier.memo.memoId)}, prompt ${renderSafeInlineCode(`${dossier.memo.promptId}@${dossier.memo.promptVersion}`)}, model ${renderSafeInlineCode(dossier.memo.modelId)}._`,
+    );
+    lines.push('');
+
+    for (const section of dossier.memo.content.sections) {
+      const label = resolveMemoHeadingLabel(
+        dossier.presentation.memoHeadingLabels,
+        section.heading,
+      );
+      lines.push(`### ${escapeMarkdownInline(label)}`);
       lines.push('');
+      for (const paragraph of section.paragraphs) {
+        lines.push(escapeMarkdownParagraphs(paragraph.text));
+        lines.push('');
+      }
     }
+  } else {
+    lines.push(
+      `No AI memo attached. Deterministic calculation dossier for ${escapeMarkdownInline(dossier.businessCase.title)} (${renderSafeInlineCode(dossier.identity.runId)}).`,
+    );
+    lines.push('');
   }
 
   // 3. Calculation Inputs and Provenance
@@ -525,7 +540,7 @@ export function renderDossierMarkdown(dossier: DossierDocument): RenderedDossier
     }
   }
   lines.push('');
-  if (dossier.memo.content.missingEvidenceNotes.length > 0) {
+  if (dossier.memo !== null && dossier.memo.content.missingEvidenceNotes.length > 0) {
     lines.push('### Missing-Evidence Notes');
     lines.push('');
     for (const note of dossier.memo.content.missingEvidenceNotes) {

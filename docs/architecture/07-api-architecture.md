@@ -214,6 +214,13 @@ Response `200` (stable API DTO mapped from `TEST_EBOOK_STANDARD` `1.0.0` golden 
 - Ownership-isolated: non-owned run or parent case in `pending_deletion` ⇒ `404 ERR-RES-001`.
 - Returns `200` with the immutable persisted Run DTO above. Without `?include=trace`, `trace` is omitted. With `?include=trace`, the response includes `trace: { scenarios: { low, base, high }, breakEven, sensitivity }` matching the engine's persisted `ScenarioCalculationTrace`, `BreakEvenCalculationTrace`, and `SensitivityCalculationTrace` structures.
 
+**EP-013 Read dossier free preview**
+
+`GET /api/v1/runs/{runId}/dossier/preview`
+- Authenticated owner (`executeAuthenticatedRequest`); non-owned, missing, or `pending_deletion` run ⇒ `404 ERR-RES-001`; unauthenticated ⇒ `401 ERR-AUTH-001`.
+- Assembles and hashes the deterministic non-AI Markdown dossier (`memo_id = null`, `storage_key = null`), atomically reusing the latest `markdown` snapshot when `contentHash` matches or creating a new immutable version (`version + 1`) when content differs (OQ-003).
+- Returns `200` with `{ snapshot: { dossierId, runId, version, format: "markdown", contentHash, storageKey: null, memoId: null, createdAt }, preview: DossierFreePreview }` (OQ-004). Excludes rendered Markdown, detailed scenarios, sensitivity analysis, calculation trace, full evidence items, and memo/AI content, and never triggers AI generation.
+
 **EP-014 Read Rule Pack**
 
 `GET /api/v1/rule-packs/{packId}`

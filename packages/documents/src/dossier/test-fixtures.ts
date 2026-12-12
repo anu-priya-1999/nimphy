@@ -1,5 +1,5 @@
 import { SCENARIO_DISCLAIMER_TEXT } from '@nimphy/domain';
-import type { DossierAssemblyInput } from './types';
+import type { DossierAssemblyInput, DossierMemoSnapshotInput } from './types';
 
 export const TEST_CASE_ID = '11111111-1111-4111-8111-111111111111';
 export const TEST_REVISION_ID = '22222222-2222-4222-8222-222222222222';
@@ -13,7 +13,9 @@ type DeepMutable<T> = {
   -readonly [K in keyof T]: T[K] extends object ? DeepMutable<T[K]> : T[K];
 };
 
-export function createValidDossierInput(): DeepMutable<DossierAssemblyInput> {
+export function createValidDossierInput(): DeepMutable<DossierAssemblyInput> & {
+  memo: DeepMutable<DossierMemoSnapshotInput>;
+} {
   return {
     businessCase: {
       caseId: TEST_CASE_ID,

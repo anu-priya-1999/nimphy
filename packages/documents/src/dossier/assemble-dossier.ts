@@ -365,7 +365,9 @@ export function assembleDossier(input: DossierAssemblyInput): DossierDocument {
 
   assertRecord(input.businessCase, 'businessCase');
   assertRecord(input.run, 'run');
-  assertRecord(input.memo, 'memo');
+  if (input.memo !== null) {
+    assertRecord(input.memo, 'memo');
+  }
 
   // 1. Validate identities & cross-entity consistency
   const caseId = parseBrandedOrThrow(parseCaseId, input.businessCase.caseId, 'businessCase.caseId');
@@ -390,34 +392,36 @@ export function assembleDossier(input: DossierAssemblyInput): DossierDocument {
     );
   }
 
-  const memoId = parseBrandedOrThrow(parseMemoId, input.memo.memoId, 'memo.memoId');
-  const memoRunId = parseBrandedOrThrow(parseRunId, input.memo.runId, 'memo.runId');
-  if (memoRunId !== runId) {
-    throw new DossierAssemblyInconsistentError('Memo runId does not match calculation runId', {
-      memoRunId,
-      runId,
-    });
-  }
+  if (input.memo !== null) {
+    parseBrandedOrThrow(parseMemoId, input.memo.memoId, 'memo.memoId');
+    const memoRunId = parseBrandedOrThrow(parseRunId, input.memo.runId, 'memo.runId');
+    if (memoRunId !== runId) {
+      throw new DossierAssemblyInconsistentError('Memo runId does not match calculation runId', {
+        memoRunId,
+        runId,
+      });
+    }
 
-  if (input.memo.revisionId !== undefined) {
-    const memoRevisionId = parseBrandedOrThrow(
-      parseRevisionId,
-      input.memo.revisionId,
-      'memo.revisionId',
-    );
-    if (memoRevisionId !== runRevisionId) {
+    if (input.memo.revisionId !== undefined) {
+      const memoRevisionId = parseBrandedOrThrow(
+        parseRevisionId,
+        input.memo.revisionId,
+        'memo.revisionId',
+      );
+      if (memoRevisionId !== runRevisionId) {
+        throw new DossierAssemblyInconsistentError(
+          'Memo revisionId does not match calculation run revisionId',
+          { memoRevisionId, runRevisionId },
+        );
+      }
+    }
+
+    if (input.memo.validationStatus !== 'passed') {
       throw new DossierAssemblyInconsistentError(
-        'Memo revisionId does not match calculation run revisionId',
-        { memoRevisionId, runRevisionId },
+        'Memo must have validationStatus === "passed" before dossier assembly',
+        { validationStatus: input.memo.validationStatus },
       );
     }
-  }
-
-  if (input.memo.validationStatus !== 'passed') {
-    throw new DossierAssemblyInconsistentError(
-      'Memo must have validationStatus === "passed" before dossier assembly',
-      { validationStatus: input.memo.validationStatus },
-    );
   }
 
   // 2. Validate run metadata & ruleRef
@@ -667,11 +671,25 @@ export function assembleDossier(input: DossierAssemblyInput): DossierDocument {
     });
   });
 
-  // 10. Validate memo snapshot
-  const promptId = assertNonEmptyString(input.memo.promptId, 'memo.promptId');
-  const promptVersion = assertNonEmptyString(input.memo.promptVersion, 'memo.promptVersion');
-  const modelId = assertNonEmptyString(input.memo.modelId, 'memo.modelId');
-  const memoContent = cloneMemoContent(input.memo.content);
+  // 10. Validate optional memo snapshot
+  let memoSnapshot: DossierDocument['memo'] = null;
+  if (input.memo !== null) {
+    const memoId = parseBrandedOrThrow(parseMemoId, input.memo.memoId, 'memo.memoId');
+    const memoRunId = parseBrandedOrThrow(parseRunId, input.memo.runId, 'memo.runId');
+    const promptId = assertNonEmptyString(input.memo.promptId, 'memo.promptId');
+    const promptVersion = assertNonEmptyString(input.memo.promptVersion, 'memo.promptVersion');
+    const modelId = assertNonEmptyString(input.memo.modelId, 'memo.modelId');
+    const memoContent = cloneMemoContent(input.memo.content);
+    memoSnapshot = Object.freeze({
+      memoId,
+      runId: memoRunId,
+      promptId,
+      promptVersion,
+      modelId,
+      validationStatus: 'passed',
+      content: memoContent,
+    });
+  }
 
   // 11. Clone optional trace
   let trace: Readonly<Record<string, unknown>> | undefined;
@@ -709,15 +727,7 @@ export function assembleDossier(input: DossierAssemblyInput): DossierDocument {
       format: input.run.ruleRef.format,
       currency: ruleCurrency,
     }),
-    memo: Object.freeze({
-      memoId,
-      runId: memoRunId,
-      promptId,
-      promptVersion,
-      modelId,
-      validationStatus: 'passed',
-      content: memoContent,
-    }),
+    memo: memoSnapshot,
     scenarios,
     breakEven,
     sensitivity: Object.freeze({
@@ -728,8 +738,10 @@ export function assembleDossier(input: DossierAssemblyInput): DossierDocument {
     evidenceItems: Object.freeze(evidenceItems),
     missingEvidence,
     estimatesAndAssumptions: Object.freeze(estimatesAndAssumptions),
-    uncertainties: memoContent.uncertainties,
-    questionsToInvestigate: memoContent.questionsToInvestigate,
+    uncertainties: memoSnapshot ? memoSnapshot.content.uncertainties : Object.freeze([]),
+    questionsToInvestigate: memoSnapshot
+      ? memoSnapshot.content.questionsToInvestigate
+      : Object.freeze([]),
     disclaimer,
     ...(trace !== undefined ? { trace } : {}),
     presentation: Object.freeze({

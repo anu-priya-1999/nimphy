@@ -305,7 +305,7 @@ export interface DossierAssemblyInput {
   readonly schemaVersion?: string;
   readonly businessCase: DossierBusinessCaseInput;
   readonly run: DossierRunSnapshotInput;
-  readonly memo: DossierMemoSnapshotInput;
+  readonly memo: DossierMemoSnapshotInput | null;
   readonly evidenceItems?: readonly DossierEvidenceItemInput[];
 }
 
@@ -337,7 +337,7 @@ export interface DossierDocument {
   };
   readonly businessCase: DossierBusinessCaseSnapshot;
   readonly ruleRef: DossierRuleRefSnapshot;
-  readonly memo: DossierMemoSnapshot;
+  readonly memo: DossierMemoSnapshot | null;
   readonly scenarios: DossierScenariosSnapshot;
   readonly breakEven: DossierBreakEvenSnapshot;
   readonly sensitivity: DossierSensitivitySnapshot;

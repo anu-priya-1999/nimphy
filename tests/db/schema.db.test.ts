@@ -21,7 +21,7 @@ describe('Database Foundation — Schema & Constraint Tests', () => {
     if (dropTestDb) await dropTestDb();
   });
 
-  it('creates the expected domain/web tables in the public schema (STEP-010 + STEP-012 + STEP-013 + STEP-021)', async () => {
+  it('creates the expected domain/web tables in the public schema (STEP-010 + STEP-012 + STEP-013 + STEP-021 + STEP-022B)', async () => {
     const client = await pool.connect();
     try {
       const res = await client.query<{ table_name: string }>(`
@@ -38,6 +38,7 @@ describe('Database Foundation — Schema & Constraint Tests', () => {
         'business_cases',
         'calculation_runs',
         'case_revisions',
+        'dossiers',
         'evidence_items',
         'idempotency_keys',
         'memos',
@@ -46,7 +47,7 @@ describe('Database Foundation — Schema & Constraint Tests', () => {
       ]);
 
       // Confirm no future-step tables exist
-      const futureTables = ['dossiers', 'price_points', 'orders', 'payment_events', 'entitlements'];
+      const futureTables = ['price_points', 'orders', 'payment_events', 'entitlements'];
       for (const ft of futureTables) {
         expect(tableNames).not.toContain(ft);
       }

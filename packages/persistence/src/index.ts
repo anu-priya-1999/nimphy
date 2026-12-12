@@ -149,3 +149,19 @@ export type {
   RecordAiInvocationInput,
   MemoRepository,
 } from './memos/types';
+
+// Dossiers Repository (STEP-022B)
+export {
+  PgDossierRepository,
+  createPgDossierRepository,
+  createPgDossierRepositoryForTransaction,
+} from './dossiers/dossier-repository';
+export type {
+  DossierFormat,
+  DossierRecord,
+  DossierWithRunContext,
+  CreateDossierSnapshotInput,
+  CreateOrReuseDossierSnapshotInput,
+  CreateOrReuseDossierSnapshotResult,
+  DossierRepository,
+} from './dossiers/types';

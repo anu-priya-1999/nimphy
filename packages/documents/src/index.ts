@@ -87,3 +87,21 @@ export {
   hashRenderedDossierMarkdown,
   assembleAndRenderDossierMarkdown,
 } from './hash';
+
+// Pure Free-Preview Projection (OQ-004)
+export {
+  DOSSIER_PREVIEW_SCHEMA_VERSION,
+  DOSSIER_PREVIEW_NOTICE_TEXT,
+  type DossierPreviewSchemaVersion,
+  type DossierLockedSectionId,
+  type DossierLockedSectionSummary,
+  type DossierPreviewIdentity,
+  type DossierPreviewExecutiveSummary,
+  type DossierPreviewHeadlineMetrics,
+  type DossierPreviewBreakEven,
+  type DossierPreviewMissingEvidenceWarnings,
+  type DossierPreviewDisclaimers,
+  type DossierFreePreview,
+  DOSSIER_LOCKED_SECTIONS,
+  projectDossierFreePreview,
+} from './preview';
