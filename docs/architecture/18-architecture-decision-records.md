@@ -19,8 +19,8 @@ Status vocabulary: **Accepted** (owner approved), **Proposed** (recommended, awa
 | 009 | No queue at MVP; DB-backed jobs on trigger | Proposed |
 | 010 | Hosting platform | OPEN (leaning A: serverless + managed Postgres) |
 | 011 | Authentication provider | Accepted |
-| 012 | PDF rendering approach | OPEN |
-| 013 | Store generated dossiers vs regenerate | OPEN |
+| 012 | PDF rendering approach | Accepted |
+| 013 | Dossier object storage and historical artifact integrity | Accepted |
 | 014 | Postgres row-level security | OPEN |
 | 015 | Migration tool | Accepted |
 | 016 | ADR file layout; reconciliation with any pre-existing repository decisions | OPEN |
@@ -131,11 +131,53 @@ Status: OPEN — requires explicit decision. Leaning Option A in doc 13 §3; dec
 - **Status:** Accepted — owner approved 2026-11-26 for STEP-011.
 - **Revisit when:** Custom idle/absolute session lifetimes, SAML/SSO, or multi-tenant organizations become required (which would require a paid Clerk tier or re-evaluation).
 
-## ADR-012 PDF rendering — OPEN
-Status: OPEN — requires explicit decision. Candidates: React-based PDF library (pure JS, runtime-light), HTML→PDF via headless browser (higher fidelity, heavier, SSRF surface), Markdown→HTML→PDF toolchain. Criteria: host limits, fidelity, security, cost.
+## ADR-012 PDF rendering — Accepted
 
-## ADR-013 Dossier storage — OPEN
-Status: OPEN — requires explicit decision. Store files in object storage (simple downloads, cost) vs regenerate deterministically from run+memo (no storage, CPU per download). Both satisfy NFR-014.
+- **Context:** STEP-023 requires rendering immutable PDF dossiers from validated `DossierDocument` structures while preserving `@nimphy/documents` purity (`@nimphy/domain` only) and avoiding SSRF, HTML-injection, and browser-runtime hazards.
+- **Problem:** Select a PDF rendering approach, package boundary, font strategy, and determinism/security model compatible with Node.js 24 (`24.18.0`) and Next.js (`16.4.5`) production builds.
+- **Alternatives considered:**
+  - **Option A — HTML→PDF via headless browser (Chromium/Puppeteer/Playwright):** High CSS layout fidelity, but heavy runtime footprint, serverless bundle/timeout constraints, and a large HTML-injection/SSRF attack surface. Rejected.
+  - **Option B — Markdown→HTML→PDF toolchain:** Inherits HTML interpretation risks and external resource hazards. Rejected.
+  - **Option C — React-based PDF renderer or custom low-level PDF writer:** Introduces React coupling or manual font/Unicode layout complexity. Rejected.
+  - **Option D (Chosen) — PDFKit behind a provider-independent `PdfPort` in a server-side adapter:** Programmatic PDF generation with zero HTML interpretation, locally bundled licensed fonts, Unicode support, and deterministic metadata/timestamps.
+- **Decision:**
+  - Adopt **PDFKit** behind a provider-independent `PdfPort` interface.
+  - PDFKit must remain strictly inside the server-side infrastructure adapter; it must never be imported by `@nimphy/documents` or client bundles.
+  - `@nimphy/documents` remains pure and depends **only** on `@nimphy/domain`, defining the `PdfPort` contract, canonical `DossierDocument` serialization, and validated rendering inputs.
+  - Bundle **licensed fonts locally** (no system-font assumptions, no remote font fetching) with Unicode support.
+  - Enforce **deterministic metadata** (recording `dossierSchemaVersion`, renderer version, and font bundle version) and **controlled timestamps** derived from immutable snapshot metadata rather than wall-clock `Date.now()`.
+  - Prohibit HTML interpretation, remote resources, browser rendering, and outbound network access during PDF rendering.
+  - STEP-023 implementation must verify Node.js 24 and Next.js production build compatibility (including server-side bundling of PDFKit font/metric assets).
+- **Rationale:** Programmatic PDFKit rendering eliminates HTML/CSS injection and browser SSRF surfaces by construction (`TH-10`, `TH-13`, `TH-18`), keeps `@nimphy/documents` pure and unit-testable (P-01, P-09), preserves adapter reversibility behind `PdfPort` (P-10), and fits serverless/container memory and startup limits.
+- **Consequences:** Layout is programmatic rather than HTML/CSS; licensed font files must be bundled in the server-side adapter; Next.js production build compatibility must be verified in STEP-023; full paid PDF downloads and `EP-019` remain deferred to STEP-028.
+- **Security and operational implications:** Untrusted user text and `sourceRef` values are rendered as escaped plain text with zero network egress; PDF metadata records only deterministic renderer/font versions and controlled timestamps without host paths or secrets.
+- **Status:** Accepted — product owner approved 2026-12-12 (STEP-023 ratification).
+- **Revisit when:** Editorial layout requirements exceed programmatic PDFKit capabilities, or Node.js/Next.js runtime constraints require swapping the adapter behind `PdfPort`.
+
+## ADR-013 Dossier object storage and historical artifact integrity — Accepted
+
+- **Context:** STEP-022B introduced `public.dossiers` with a single nullable `storage_key` column for `markdown` free previews. STEP-023 requires persisting both the canonical validated `DossierDocument` serialization and the rendered PDF bytes as immutable historical artifacts.
+- **Problem:** Decide whether to store generated artifacts vs regenerate on demand, choose local development and future production storage backends, define AWS account isolation, and prevent overloading `dossiers.storage_key`.
+- **Alternatives considered:**
+  - **Option A — Regenerate on demand with no object storage:** Avoids storage cost and purge coordination, but recomputes PDF bytes on every download and cannot verify historical PDF byte hashes without re-running historical renderer/font bundles. Rejected.
+  - **Option B — Overload `dossiers.storage_key` for a single file:** Cannot represent both the canonical `DossierDocument` serialization and the rendered PDF bytes with independent keys, hashes, sizes, and content types. Rejected.
+  - **Option C (Chosen) — Provider-independent `DossierStoragePort` with S3-compatible object storage (RustFS optional local dev; AWS S3 future production) and a normalized `dossier_artifacts` table in PostgreSQL.**
+- **Decision:**
+  - Adopt a provider-independent `DossierStoragePort` for storing and retrieving immutable dossier binary artifacts.
+  - Use the **official AWS SDK for JavaScript v3** in the server-side storage adapter with **configurable endpoints** so the same S3-compatible client works across local development and future production.
+  - Use **RustFS** as optional local Docker development storage. No AWS resources, buckets, credentials, or cloud provisioning are permitted during local STEP-023 development.
+  - **AWS S3** is the intended future production backend, provisioned in a **separate AWS account for Nimphy** (Fluxora's AWS credits are **not** allocated to Nimphy).
+  - **Historical Artifact Integrity (Two-Artifact Model):** STEP-023 must store two distinct immutable artifacts per dossier snapshot:
+    1. Canonical validated `DossierDocument` serialization.
+    2. Rendered PDF bytes.
+    Each artifact requires its own object key, SHA-256 byte hash, byte length, and content type in a dedicated `dossier_artifacts` table linked to the immutable `dossiers` row (with appropriate foreign keys and uniqueness constraints) rather than overloading `dossiers.storage_key`. PDF metadata must record renderer and font bundle versions.
+  - **Authority split:** PostgreSQL remains authoritative for versioning, ownership, hashes, artifact references, and lifecycle state; object storage holds binary artifacts only.
+  - **Scope & purge boundaries:** Full paid PDF downloads and `EP-019` remain STEP-028; no payments or entitlement implementation in STEP-023; no AWS deployment or cloud spending now; STEP-023 includes durable, retryable external-object deletion handling for its canonical dossier and PDF artifacts on case purge (preserving database/object-storage consistency and crash recoverability per doc 06 §8), and STEP-030 may extend or generalize stored-file deletion for later capabilities.
+- **Rationale:** Separating `dossier_artifacts` from `dossiers` avoids overloading `dossiers.storage_key` and gives each artifact independent integrity metadata; S3-compatible `DossierStoragePort` + AWS SDK v3 preserves portability (P-10) and enables zero-cloud-cost local development with RustFS; separate AWS account isolation prevents cross-product credit or blast-radius commingling.
+- **Consequences:** Requires a STEP-023 schema migration adding `dossier_artifacts` while preserving existing `005_dossiers.sql` compatibility; object-storage writes/deletes must stay outside PostgreSQL transactions; STEP-023 case purge (and STEP-030's extended/generalized lifecycle purge) must durably delete external objects before PostgreSQL row purge with retries.
+- **Security and operational implications:** Private buckets only; server-side ownership/entitlement enforcement before any artifact read; SHA-256 byte hash verification on retrieval; no AWS credentials in repo or local STEP-023 development; durable, retryable purge orchestration for external object deletion (`TH-22`).
+- **Status:** Accepted — product owner approved 2026-12-12 (STEP-023 ratification).
+- **Revisit when:** Storage backend requirements diverge from S3-compatible object storage, or legal retention policies (`OQ-011`) require archival lifecycle rules.
 
 ## ADR-014 Row-level security — OPEN
 Status: OPEN — requires explicit decision. Defence-in-depth vs added complexity with serverless pooling. **Carry-over candidate:** the predecessor plan included row-level security (doc 01 R-3). Doc 06's lock order, purge role and webhook claim queries must be re-tested under RLS if adopted.

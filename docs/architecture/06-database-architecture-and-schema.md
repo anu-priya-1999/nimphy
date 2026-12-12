@@ -180,11 +180,28 @@ create table dossiers (
   version int not null check (version >= 1),
   format text not null check (format in ('markdown','pdf')),
   content_hash text not null,
-  storage_key text,                    -- null if regenerated on demand (OPEN, ADR-013)
+  storage_key text,                    -- legacy/nullable (null for EP-013 free previews); do NOT overload for STEP-023 dual artifacts (see dossier_artifacts, ADR-013)
   created_at timestamptz not null default now(),
   unique (run_id, format, version)
 );
 -- OQ-003 (Closed 2026-12-10): immutable, versioned dossier snapshot per calculation run; regeneration creates a distinct version and never overwrites an existing dossier artifact.
+
+-- ADR-013 (Accepted 2026-12-12): Two-artifact historical integrity model (STEP-023).
+-- Do not overload dossiers.storage_key to represent both canonical DossierDocument JSON and rendered PDF bytes.
+-- PostgreSQL remains authoritative for versioning, ownership, hashes, artifact references, and lifecycle state; object storage holds binary artifacts.
+create table dossier_artifacts (
+  id uuid primary key default gen_random_uuid(),
+  dossier_id uuid not null references dossiers(id) on delete cascade,
+  artifact_kind text not null check (artifact_kind in ('canonical_document','pdf')),
+  object_key text not null unique,
+  sha256_hash text not null check (sha256_hash ~ '^sha256:[0-9a-f]{64}$'),
+  byte_length bigint not null check (byte_length > 0),
+  content_type text not null,
+  renderer_version text,               -- recorded for pdf artifacts (e.g. pdfkit adapter version)
+  font_bundle_version text,            -- recorded for pdf artifacts
+  created_at timestamptz not null default now(),
+  unique (dossier_id, artifact_kind)
+);
 
 create table price_points (
   id uuid primary key default gen_random_uuid(),
@@ -293,7 +310,7 @@ Dossier cardinality/lifecycle is **Closed (2026-12-10, OQ-003)**: immutable, ver
 | No active entitlement without a case | `CHECK (status='revoked' or case_id is not null)` — forces phase-1 revocation before a case row can be purged |
 | Tombstone integrity | `CHECK` on `app_users` for `deleted` rows |
 | Payment records survive deletions | `ON DELETE RESTRICT` from `orders.user_id`, `entitlements.user_id/order_id`, `payment_events.order_id`; `SET NULL` for case links |
-| Immutability | triggers or revoked privileges: no UPDATE/DELETE by the application role on `case_revisions`, `calculation_runs`, `dossiers`, published `rule_packs`, `audit_log`; `payment_events` may only change processing/redaction columns; DELETE of `case_revisions`/`calculation_runs`/`dossiers` is permitted **only** through the purge path (the purge role/function), tested in migrations |
+| Immutability | triggers or revoked privileges: no UPDATE/DELETE by the application role on `case_revisions`, `calculation_runs`, `dossiers`, `dossier_artifacts`, published `rule_packs`, `audit_log`; `payment_events` may only change processing/redaction columns; DELETE of `case_revisions`/`calculation_runs`/`dossiers`/`dossier_artifacts` is permitted **only** through the purge path (the purge role/function), tested in migrations |
 | Row-level security as a second line of defence | **OPEN** (ADR-014); application ownership predicates are mandatory regardless |
 
 ## 6. Foreign-key behaviour (complete list)
@@ -301,7 +318,7 @@ Dossier cardinality/lifecycle is **Closed (2026-12-10, OQ-003)**: immutable, ver
 | FK | On delete | Reason |
 |---|---|---|
 | `business_cases.user_id → app_users` | `CASCADE` | Safety net for users with no retained records; normal path purges cases explicitly first (storage cleanup) |
-| `case_revisions.case_id`, `evidence_items.revision_id`, `calculation_runs.revision_id`, `memos.run_id`, `dossiers.run_id` | `CASCADE` | User content disappears with its case |
+| `case_revisions.case_id`, `evidence_items.revision_id`, `calculation_runs.revision_id`, `memos.run_id`, `dossiers.run_id`, `dossier_artifacts.dossier_id` | `CASCADE` | User content disappears with its case |
 | `calculation_runs.rule_pack_id` | `NO ACTION` | Rule packs are never deleted |
 | `dossiers.memo_id`, `ai_invocations.memo_id` | `SET NULL` | Avoid ordering problems and keep telemetry |
 | `ai_invocations.user_id` | `SET NULL` | Telemetry becomes anonymous when the user row is removed |
@@ -346,12 +363,12 @@ PayPal and object-storage calls are never made inside a database transaction.
 
 | # | Question | Behaviour |
 |---|---|---|
-| 1 | User deletes a business case | **Phase 1 (one tx, immediate):** `status='pending_deletion'` (the case disappears from every API and query: 404); active entitlements → `revoked` (`case_deleted`); unpaid open orders (`CREATED/APPROVAL_PENDING/APPROVED`) → `EXPIRED`; audit. **Rejected with `409 ERR-LIFE-001`** if any order for the case is `CAPTURE_REQUESTED` (payment in flight; the refusal clears when the order settles, or at the latest when it expires at `expires_at` + grace, doc 08 §6). **Rejected with `409 ERR-LIFE-002`** if an active entitlement exists (paid access would be lost) unless the request carries the explicit acknowledgement `acknowledgePaidLoss=true`; deletion implies no refund. **Phase 2 (purge, idempotent):** delete stored dossier files (if ADR-013 stores files), then one `DELETE FROM business_cases` that cascades revisions, evidence, runs, memos, dossiers; `orders.case_id` and `entitlements.case_id` become null. Failures set `purge_last_error`, increment `purge_attempts`, and are retried by the sweeper. |
+| 1 | User deletes a business case | **Phase 1 (one tx, immediate):** `status='pending_deletion'` (the case disappears from every API and query: 404); active entitlements → `revoked` (`case_deleted`); unpaid open orders (`CREATED/APPROVAL_PENDING/APPROVED`) → `EXPIRED`; audit. **Rejected with `409 ERR-LIFE-001`** if any order for the case is `CAPTURE_REQUESTED` (payment in flight; the refusal clears when the order settles, or at the latest when it expires at `expires_at` + grace, doc 08 §6). **Rejected with `409 ERR-LIFE-002`** if an active entitlement exists (paid access would be lost) unless the request carries the explicit acknowledgement `acknowledgePaidLoss=true`; deletion implies no refund. **Phase 2 (purge, idempotent):** delete stored dossier objects from object storage (reading `dossier_artifacts.object_key` and any legacy `dossiers.storage_key` via durable, retryable purge orchestration), then one `DELETE FROM business_cases` that cascades revisions, evidence, runs, memos, dossiers, and `dossier_artifacts`; `orders.case_id` and `entitlements.case_id` become null. Failures set `purge_last_error`, increment `purge_attempts`, and are retried by the sweeper. |
 | 2 | User deletes their account | **Phase 1 (one tx):** `app_users.status='pending_deletion'`; sessions revoked (IdP/session adapter); every case → `pending_deletion` (as above); active entitlements → `revoked` (`account_deleted`); unpaid open orders → `EXPIRED`; audit. **Rejected with `409 ERR-LIFE-001`** if any order is `CAPTURE_REQUESTED`, and with `409 ERR-LIFE-002` if any active entitlement exists unless `acknowledgePaidLoss=true` is sent. Requires recent authentication (OPEN). **Phase 2 (purge, idempotent steps):** purge all cases (as above); delete `idempotency_keys`; redact PII in this user's `payment_events.raw_body` (§8.3); delete the IdP identity via adapter (ADR-011); then **if the user has no `orders`** delete the `app_users` row; **otherwise tombstone it** (`status='deleted'`, `email=null`, `idp_subject=null`, `deleted_at=now()`). |
 | 3 | Orders | Retained. Contain no personal content: ids, amount, currency, status, PayPal order/capture ids, timestamps, flags. `case_id` null if the case was purged; `user_id` points to the tombstone. |
 | 4 | Payment records (`payment_events`) | Retained as the verified notification inbox. `summary` (allow-listed, PII-free) stays. `raw_body` is redacted (set to null, `raw_body_redacted_at` set) at account deletion and, for non-deleted users, after a retention window that **requires legal review** (OPEN). Redaction applies only to events whose `processing_status` is final (`PROCESSED`, `IGNORED`, `REJECTED`, `FAILED_TERMINAL`): processing reads only `summary`, so redaction cannot break a retry, but diagnostic material is kept until the event is final. The account purge step therefore retries until none of the user's events is non-final (bounded by the retry budget, doc 08 §5.7). Until that decision, the redaction-by-age job is disabled; this package asserts **no** retention period. |
 | 5 | Entitlements | Retained but `revoked` with a reason. No refund is implied by deletion (policy OPEN, doc 02 OQ-007). The UI warns before deletion that paid export access is lost. |
-| 6 | Generated dossiers | `dossiers` rows cascade with the case; stored files are deleted in phase 2 before the row delete (so the storage key is still known). If files are regenerated on demand (ADR-013 alternative), nothing is stored. Copies the user already downloaded cannot be recalled. |
+| 6 | Generated dossiers | `dossiers` and `dossier_artifacts` rows cascade with the case; external objects in object storage (`dossier_artifacts.object_key` and any legacy `dossiers.storage_key`) are deleted in phase 2 via durable, retryable purge orchestration before the PostgreSQL row delete (so authoritative keys are still known). Copies the user already downloaded cannot be recalled. |
 | 7 | AI-related records | `memos` cascade with the case. `ai_invocations` hold **no content** (tokens, cost, latency, outcome, ids): `memo_id` → null and, when the user row is removed, `user_id` → null; they remain as anonymous cost telemetry. If the user row is only tombstoned, `user_id` still points at the tombstone (no PII). Data already sent to the AI provider is governed by the provider's retention terms (legal review, RISK-020); zero-retention options are to be checked, not assumed. Application logs must not contain prompts/completions (doc 09 §9). |
 | 8 | Audit records | `audit_log` is append-only, has no FKs, and holds only ids and action codes written through an allow-list mapper — no emails, titles, free text or payloads. It is retained for a window **requiring legal review** (OPEN). `actor_user_id` is a random UUID; whether such pseudonymous ids count as personal data is a legal question (RISK-036). |
 | 9 | PII removal | Removed or nulled: `app_users.email`, `idp_subject`; all case content (titles, inputs, evidence, memos, dossiers) via purge; payer data in `raw_body`; IdP identity; idempotency keys. By construction not stored: card data, payer names/emails in `summary`, prompts. Logs: structured, ids only, short retention set at the host (verify). |
@@ -425,7 +442,7 @@ Forward-only numbered SQL migrations (ADR-015 Accepted: plain SQL with a lightwe
 - **Migration 001 (STEP-010):** establishes exactly the seven initial domain tables (`app_users`, `business_cases`, `case_revisions`, `evidence_items`, `rule_packs`, `calculation_runs`, `audit_log`), immutability triggers, the purge security definer functions, role privileges (`nimphy_app`, `nimphy_purge`), default ACL hardening, and internal metadata table `nimphy_meta.schema_migrations`.
 - **Migration 002 (STEP-012):** establishes `idempotency_keys` with least-privilege `nimphy_app` grants.
 - **Migration 003 (STEP-013 — Architecture Accepted 2026-11-28; Implementation Unauthorized):** adds `rule_packs` selection columns (`marketplace`, `format`, `currency`), `calculation_runs.request_params_hash`, `revision_rule_pack_selections` with immutability trigger, and least-privilege operator publishing (`nimphy_operator`, `nimphy_operator_login`, `nimphy_rule_publisher`, `nimphy_publish_rule_pack`).
-- **Subsequent migrations:** `memos` and `ai_invocations` (STEP-021), `dossiers` (STEP-022), payment tables `price_points`, `orders`, `payment_events`, `entitlements` (STEP-024).
+- **Subsequent migrations:** `memos` and `ai_invocations` (STEP-021), `dossiers` (STEP-022B), `dossier_artifacts` (STEP-023, ADR-013 Accepted), payment tables `price_points`, `orders`, `payment_events`, `entitlements` (STEP-024).
 - **Migration test staging:** Migration 001 tests cover immutability triggers, tombstone checks, title and revision checks, rule pack checks, cascade safety through the purge path, audit append-only behavior, and non-superuser role model verification (`tests/db/role-model.db.test.ts`). Payment-specific tests (entitlement `CHECK`, `payment_events` `SKIP LOCKED` claims, and payment lock-order concurrency) execute when their schema migrations are introduced in STEP-024.
 
 ### 10.1 Migration 003 Design & Preconditions (STEP-013 — Architecture Accepted 2026-11-28; Implementation Unauthorized)

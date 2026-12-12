@@ -125,8 +125,9 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 ### STEP-022 Dossier assembly (Markdown)
 - **Scope:** migration for `dossiers`; `documents` assembly, rendering, hash, EP-013 preview, disclaimers. **Depends:** 013, 021. **Tests:** snapshot; paid content absent from preview. **Docs:** DESIGN.md.
 
-### STEP-023 PDF rendering and storage decision
-- **Scope:** resolve ADR-012/013; PDF output; sanitisation. **Tests:** PDF text assertions, XSS payload tests, no network. **Docs:** 06, 13, 18.
+### STEP-023 PDF rendering and object storage foundation
+- **Status:** **Authorized for implementation** (`ADR-012` and `ADR-013` Accepted on 2026-12-12; product owner explicitly directed proceeding with STEP-023).
+- **Scope:** implement `PdfPort` (PDFKit in server-side adapter; `@nimphy/documents` remains pure depending only on `@nimphy/domain`; locally bundled licensed fonts; Unicode support; deterministic metadata recording renderer and font bundle versions; controlled timestamps; zero HTML interpretation, remote resources, browser rendering, or outbound network access; verify Node.js 24 and Next.js production build compatibility) and `DossierStoragePort` (official AWS SDK v3 with configurable endpoints; RustFS optional local Docker dev; AWS S3 future production in a separate Nimphy AWS account; no AWS resources, buckets, credentials, or cloud spending in STEP-023); Migration `006` for `dossier_artifacts` storing canonical `DossierDocument` serialization and rendered PDF bytes with distinct object keys, SHA-256 byte hashes, byte lengths, and content types (without overloading `dossiers.storage_key`; PostgreSQL authoritative); and **durable, retryable external-object deletion handling** for STEP-023 dossier and PDF artifacts when a case is purged (deleting external objects before the PostgreSQL row delete so authoritative keys remain known, recording `purge_last_error`/`purge_attempts` on failure, and preserving database/object-storage consistency and crash recoverability). **Boundaries:** full paid PDF downloads and `EP-019` remain STEP-028; no payments or entitlement implementation; STEP-030 may extend or generalize stored-file deletion for later capabilities. **Tests:** PDF text/Unicode/metadata/determinism assertions, XSS/injection payload tests, zero network, Node.js 24 + Next.js production build verification, dual-artifact storage/hash integrity tests, and durable, retryable artifact purge and crash-recovery tests. **Docs:** 05, 06, 07, 11, 13, 15, 16, 17, 18, DESIGN.md.
 
 ### STEP-024 Payments schema and pure state machines (no PayPal calls yet)
 - **Objective:** the payment data model and decision logic, testable without PayPal.
@@ -169,7 +170,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 
 ### STEP-030 Data lifecycle: two-phase deletion, purge, redaction, ledger
 - **Objective:** deletion that respects the database model (doc 06 §8, ADR-021).
-- **Scope:** `lifecycle` module; case and account deletion (phase 1 and resumable phase 2 purge, sweeper entry point); refusal codes; dossier file deletion before row deletion; `raw_body` redaction for final events; identity deletion via the auth adapter; tombstone vs row removal; deletion ledger writer; EP-005/EP-021 completed; `/account` UI.
+- **Scope:** `lifecycle` module; case and account deletion (phase 1 and resumable phase 2 purge, sweeper entry point); refusal codes; extending/generalizing stored-file deletion before row deletion (building on STEP-023's durable, retryable dossier artifact deletion); `raw_body` redaction for final events; identity deletion via the auth adapter; tombstone vs row removal; deletion ledger writer; EP-005/EP-021 completed; `/account` UI.
 - **Depends on:** 012, 023, 024, 026, 011. **Decision gates:** ADR-011 (identity deletion), ADR-013 (stored files), legal retention (OQ-011) for any age-based redaction (that job stays disabled until decided).
 - **Tests:** the deletion suite in doc 12 §5 (atomic phase 1, in-flight refusal, FK validity after purge, resumable purge after injected failures, tombstone integrity, no resurrection after restore plus ledger replay). **Exit:** account deletion leaves only the minimised records of doc 06 §8.4. **Docs:** 06, 07, 11, DESIGN.md.
 
@@ -191,7 +192,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 | ADR-015 migration tool | STEP-010 |
 | ADR-011 identity provider | STEP-011 |
 | ADR-017 AI provider and model (OPEN — production selection explicitly deferred 2026-12-10; `FakeLlmAdapter` dev/test only; production AI generation disabled) | Before enabling production AI generation |
-| ADR-012 PDF renderer, ADR-013 dossier storage | STEP-023 |
+| ADR-012 PDF renderer, ADR-013 dossier storage (**Accepted 2026-12-12**) | STEP-023 |
 | ADR-018 / OQ-007 entitlement scope and refund policy (OQ-003 dossier cardinality/lifecycle closed 2026-12-10) | STEP-024 (default) and STEP-029 (final) |
 | OQ-004 free vs paid boundary (**Closed 2026-12-10**) | STEP-022 |
 | OQ-005 marketplaces/formats; OQ-006 rule sourcing | STEP-004 (schema), before any real Rule Pack |
@@ -200,7 +201,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 
 ## Deletion implementation staging
 
-Case deletion (FR-001, P0) is first built in STEP-012 with the two-phase shape and `pending_deletion` status over the tables that exist then; STEP-024 adds the payment-aware guards; STEP-023/030 add stored-file deletion; STEP-030 completes account deletion, redaction, tombstoning and the ledger. No step may introduce a hard `DELETE` of a case outside the purge path.
+Case deletion (FR-001, P0) is first built in STEP-012 with the two-phase shape and `pending_deletion` status over the tables that exist then; STEP-023 adds durable, retryable deletion handling for its canonical dossier and PDF artifacts when a case is purged (preserving database/object-storage consistency and crash recoverability); STEP-024 adds the payment-aware guards; STEP-030 extends and generalizes stored-file deletion for later capabilities and completes account deletion, redaction, tombstoning and the ledger. No step may introduce a hard `DELETE` of a case outside the purge path.
 
 ## Dependency graph (summary)
 

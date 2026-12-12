@@ -10,9 +10,9 @@ Related: [09](09-ai-architecture.md), [13](13-deployment-and-infrastructure.md),
 |---|---|---|---|
 | C-1 | Hosting / compute | requests, build minutes, function duration | fixed + variable |
 | C-2 | Managed Postgres | tier, storage, compute hours | mostly fixed |
-| C-3 | Object storage + egress | dossier files stored/downloaded | variable (small) |
+| C-3 | Object storage + egress | immutable `dossier_artifacts` (canonical JSON + PDF bytes) stored/downloaded (`ADR-013` Accepted: RustFS local dev; future AWS S3 in separate Nimphy AWS account; no AWS spend in STEP-023) | variable (small) |
 | C-4 | AI inference | input + output tokens per memo × regenerations | variable |
-| C-5 | Document generation | PDF render CPU time (or renderer service) | variable (small) |
+| C-5 | Document generation | in-app PDFKit render CPU time (`ADR-012` Accepted, no headless browser or SaaS fee) | variable (small) |
 | C-6 | Payment processing | PayPal fee per transaction (percentage + fixed, per PayPal's current schedule, region/currency dependent) | variable per sale |
 | C-7 | Monitoring / error tracking | event volume, retention | fixed/free tier |
 | C-8 | Identity provider | monthly active users | free tier likely, verify |
@@ -70,7 +70,7 @@ Typical constraints to check per vendor: serverless function duration and memory
 - Memo cached per run; idempotent generation.
 - `ai_invocations.cost_micros` for actuals; daily budget alarm; kill switch.
 - Smallest adequate model, selected via the evaluation set (cost/quality table).
-- PDF rendered once and stored (or regenerated with limits).
+- Two immutable artifacts (`canonical_document` and `pdf` in `dossier_artifacts`, `ADR-013` Accepted) rendered/serialized once and stored in object storage (RustFS optional local dev; future AWS S3 in a separate Nimphy AWS account — Fluxora's AWS credits are not allocated to Nimphy; no AWS deployment or cloud spending in STEP-023).
 - Billing alerts on hosting and DB; no always-on workers pre-trigger.
 - Avoid paid monitoring until volume justifies.
 - Concierge phase before automation (H-2) limits sunk cost.

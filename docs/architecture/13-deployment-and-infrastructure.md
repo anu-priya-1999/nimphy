@@ -4,7 +4,7 @@ Related: [04](04-system-architecture.md), [11](11-security-and-privacy-architect
 
 ## 1. Topology
 
-One web application deployable, one managed PostgreSQL, optional object storage, third-party APIs. See doc 04 §9. Scheduled work runs via the host's scheduler invoking protected endpoints or scripts (mechanism **OPEN**): the **webhook sweeper** (minute-scale, doc 08 §5.7), reconciliation and order expiry (doc 08 §8), the deletion purge sweeper (doc 06 §8), and idempotency-key purge. These are the only background processes; none is an always-on worker.
+One web application deployable, one managed PostgreSQL, S3-compatible object storage (`DossierStoragePort`, `ADR-013` Accepted: RustFS as optional local Docker dev storage; AWS S3 in a separate Nimphy AWS account as intended future production backend; no AWS provisioning or cloud spending during local STEP-023 development), third-party APIs. See doc 04 §9. Scheduled work runs via the host's scheduler invoking protected endpoints or scripts (mechanism **OPEN**): the **webhook sweeper** (minute-scale, doc 08 §5.7), reconciliation and order expiry (doc 08 §8), the deletion purge sweeper (doc 06 §8, including durable, retryable external-object deletion), and idempotency-key purge. These are the only background processes; none is an always-on worker.
 
 ## 2. Environments
 
@@ -25,7 +25,7 @@ Production PayPal live credentials exist only in production secrets. Live mode s
 | B. Single container on a small VM/PaaS + managed Postgres | Long-running work allowed; portable | More ops; always-on cost |
 | C. Fully self-hosted | Max control | Highest ops burden; not appropriate pre-validation |
 
-**Recommendation (Proposed):** A for MVP, with PDF rendering chosen to fit its limits (ADR-012), and Option B as the documented fallback if limits bite. Rationale: minimise ops and fixed cost while validation is unproven. Revisit when function limits, cost, or reliability triggers in doc 15 §9 fire.
+**Recommendation (Proposed):** A for MVP, with PDFKit server-side rendering (`ADR-012` Accepted, locally bundled licensed fonts, zero headless browser, Node.js 24 & Next.js production build compatibility verified in STEP-023) chosen to fit its limits, and Option B as the documented fallback if limits bite. Rationale: minimise ops and fixed cost while validation is unproven. Revisit when function limits, cost, or reliability triggers in doc 15 §9 fire.
 
 ## 4. CI/CD
 
@@ -43,7 +43,7 @@ Managed Postgres with automated backups (verify tier features); separate app rol
 
 ## 7. Secrets
 
-Held in the host's secret manager; named per environment; rotated on suspicion or staff change; PayPal client id/secret, PayPal webhook id, AI key, DB URL, session secret, operator credential. Never committed; CI uses scoped, short-lived credentials where available.
+Held in the host's secret manager; named per environment; rotated on suspicion or staff change; PayPal client id/secret, PayPal webhook id, AI key, DB URL, session secret, operator credential, and (future production only, in a separate Nimphy AWS account) S3 storage credentials. No AWS credentials, buckets, or cloud resources are provisioned during local STEP-023 development (Fluxora's AWS credits are not allocated to Nimphy). Never committed; CI uses scoped, short-lived credentials where available.
 
 ## 8. Observability
 
@@ -78,3 +78,4 @@ See doc 16. Principle: near-zero fixed cost pre-validation using free tiers wher
 | Logging | verbose | structured, scrubbed |
 | Webhooks | tunnel to local (**OPEN** tool) or fake/replay | public HTTPS endpoint |
 | Security headers | relaxed where needed | strict |
+| Object storage | optional local RustFS (Docker) via AWS SDK v3 configurable endpoint; no AWS provisioning | AWS S3 in a separate Nimphy AWS account (future production, `ADR-013` Accepted) |

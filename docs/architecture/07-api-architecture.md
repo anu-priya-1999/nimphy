@@ -46,7 +46,7 @@ Related: [05](05-component-responsibilities.md), [06](06-database-architecture-a
 | EP-016 | `POST /cases/{caseId}/orders` | owner | Create local order + PayPal order; returns approval URL | `Idempotency-Key` required |
 | EP-017 | `GET /orders/{orderId}` | owner | Order status + entitlement summary (**polling**) | n/a |
 | EP-018 | `GET /cases/{caseId}/entitlement` | owner | Entitlement status | n/a |
-| EP-019 | `GET /runs/{runId}/dossier?format=markdown\|pdf` | owner + entitlement | Download export | n/a |
+| EP-019 | `GET /runs/{runId}/dossier?format=markdown\|pdf` | owner + entitlement | Download export (remains deferred to STEP-028; ADR-012/013 Accepted for STEP-023 rendering/storage foundation) | n/a |
 | EP-020 | `POST /webhooks/paypal` | PayPal signature | Receive notifications (doc 08 §5) | by `paypal_event_id` + `processing_status` |
 | EP-021 | `DELETE /me?acknowledgePaidLoss=true\|false` | user | **Two-phase account deletion** (§6) | natural |
 | EP-022 | `GET /me/export` | user | Data export (P1) | — |

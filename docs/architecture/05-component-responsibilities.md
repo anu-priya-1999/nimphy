@@ -59,12 +59,12 @@ Related: [03](03-architecture-principles.md) (dependency rule), [06](06-database
 
 ## M-06 `documents` (D + I)
 
-- **Responsibility:** assemble Dossier structure (D, pure) and render Markdown/PDF (Markdown D, pure in STEP-022A; PDF I, deferred to STEP-023).
-- **Inputs:** `DossierAssemblyInput` (business case metadata, calculation run snapshot, rule ref, validated `memo_draft@1.0.0` snapshot, provenance, missing evidence, disclaimers, optional evidence items and trace). **Outputs:** deeply frozen `DossierDocument` (`schemaVersion: '1.0.0'`), deterministic Markdown string (`MARKDOWN_RENDERER_VERSION: '1.0.0'`), canonical `contentHash` (`sha256:...`), and (deferred) PDF bytes.
-- **Owned data:** `dossiers` (persistence deferred).
-- **Dependencies:** `domain` only (`@nimphy/domain`) for pure assembly, Markdown rendering, and canonical hashing; renderer behind `PdfPort` (ADR-012 **OPEN**) and storage port (ADR-013 **OPEN**) deferred.
+- **Responsibility:** assemble Dossier structure (D, pure), render Markdown (D, pure, STEP-022A), serialize canonical `DossierDocument` (D, pure), and define `PdfPort` / `DossierStoragePort` contracts; server-side infrastructure adapters implement PDFKit rendering (`PdfPort`, ADR-012 Accepted) and S3-compatible object storage (`DossierStoragePort`, ADR-013 Accepted) in STEP-023 (full paid PDF downloads and `EP-019` remain STEP-028).
+- **Inputs:** `DossierAssemblyInput` (business case metadata, calculation run snapshot, rule ref, validated `memo_draft@1.0.0` snapshot, provenance, missing evidence, disclaimers, optional evidence items and trace). **Outputs:** deeply frozen `DossierDocument` (`schemaVersion: '1.0.0'`), deterministic Markdown string (`MARKDOWN_RENDERER_VERSION: '1.0.0'`), canonical `contentHash` (`sha256:...`), canonical `DossierDocument` serialization, and (via server-side `PdfPort` adapter in STEP-023) PDF bytes with renderer and font bundle version metadata.
+- **Owned data:** `dossiers`, `dossier_artifacts` (PostgreSQL authoritative for versioning, ownership, hashes, artifact references, and lifecycle state; object storage holds binary artifacts).
+- **Dependencies:** `@nimphy/documents` depends **only** on `@nimphy/domain` (`@nimphy/domain`) for pure assembly, Markdown rendering, canonical `DossierDocument` serialization, canonical hashing, and port definitions (`PdfPort`, `DossierStoragePort`). PDFKit (with locally bundled licensed fonts) and the official AWS SDK for JavaScript v3 (configurable endpoints for RustFS local dev / future AWS S3) remain strictly in server-side adapters.
 - **Errors:** `ASSEMBLY_INCOMPLETE`, `ASSEMBLY_INCONSISTENT`, `DOSSIER_SCHEMA_UNSUPPORTED`, `RENDER_FAILED`, `DOSSIER_HASH_ERROR`.
-- **Security:** escape all untrusted user text, memo prose, evidence summaries, and `sourceRef` values in Markdown before rendering; render `sourceRef` as escaped plain text (never clickable links); no remote fetches during render (SSRF), no external fonts/images at render time.
+- **Security:** escape all untrusted user text, memo prose, evidence summaries, and `sourceRef` values in Markdown before rendering; render `sourceRef` as escaped plain text (never clickable links); PDFKit adapter enforces zero HTML interpretation, no remote resources, no browser rendering, no outbound network access, locally bundled licensed fonts, Unicode support, deterministic metadata, and controlled timestamps.
 - **Tests:** assembly invariant tests (run/memo/revision consistency, immutability, unreachable break-even, sensitivity order preservation), adversarial Markdown XSS/link/fence/heading injection tests, and byte-identical determinism + canonical hash tests.
 
 ## M-07 `payments` (A + I)
@@ -108,7 +108,7 @@ Related: [03](03-architecture-principles.md) (dependency rule), [06](06-database
 
 ## M-12 `lifecycle` (A)
 
-- **Responsibility:** two-phase deletion of cases and accounts and the purge sweeper (doc 06 §8): phase 1 (hide, revoke entitlements, expire unpaid orders, refuse while a payment is in flight), phase 2 (delete stored dossier files, delete content rows, redact payment PII, remove or tombstone the user row, delete the IdP identity), plus the deletion ledger write.
+- **Responsibility:** two-phase deletion of cases and accounts and the purge sweeper (doc 06 §8): phase 1 (hide, revoke entitlements, expire unpaid orders, refuse while a payment is in flight), phase 2 (durable, retryable purge orchestration to delete external dossier objects via `DossierStoragePort`, delete content rows, redact payment PII, remove or tombstone the user row, delete the IdP identity), plus the deletion ledger write.
 - **Inputs:** authenticated `userId`, `caseId`, `acknowledgePaidLoss`. **Outputs:** `202` result; domain events `cases.deletion.*`, `accounts.deletion.*`.
 - **Owned data:** the `status`, `deletion_requested_at`, `purge_attempts`, `purge_last_error` columns on `app_users` and `business_cases`; no other table.
 - **Dependencies:** `domain`; persistence (purge role); storage port; `auth` adapter (identity deletion); reads `orders` through `payments` public interfaces and obeys the lock order.

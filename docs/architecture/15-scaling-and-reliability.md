@@ -26,11 +26,11 @@ Single primary Postgres; indexes per doc 06; pagination everywhere; large JSON (
 
 ## 4. Caching
 
-None initially. Candidates when measured need arises: Rule Pack lookup (immutable ⇒ trivially cacheable in-process), price points (short TTL), generated dossier files (storage already acts as cache). Never cache entitlement decisions beyond a few seconds without invalidation on revoke.
+None initially. Candidates when measured need arises: Rule Pack lookup (immutable ⇒ trivially cacheable in-process), price points (short TTL), generated dossier artifacts (`dossier_artifacts` in object storage already acts as an immutable cache for canonical `DossierDocument` and rendered PDF bytes, `ADR-013` Accepted). Never cache entitlement decisions beyond a few seconds without invalidation on revoke.
 
 ## 5. Background jobs
 
-MVP: none always-on. Scheduled invocations only: the webhook sweeper (minute-scale; it is the retry guarantee once a delivery has been acknowledged with `2xx`), reconciliation and order expiry, the deletion purge sweeper, idempotency-key purge. If memo/PDF generation exceeds request limits: introduce a `jobs` table (status, attempts, run_after, payload) processed by a scheduled/triggered worker route with `FOR UPDATE SKIP LOCKED` (ADR-009 Proposed, **not** adopted until triggered). No external broker until a trigger in §9.
+MVP: none always-on. Scheduled invocations only: the webhook sweeper (minute-scale; it is the retry guarantee once a delivery has been acknowledged with `2xx`), reconciliation and order expiry, the deletion purge sweeper (which must provide durable, retryable external-object deletion for `dossier_artifacts` via `DossierStoragePort`), idempotency-key purge. If memo/PDF generation exceeds request limits: introduce a `jobs` table (status, attempts, run_after, payload) processed by a scheduled/triggered worker route with `FOR UPDATE SKIP LOCKED` (ADR-009 Proposed, **not** adopted until triggered). No external broker until a trigger in §9.
 
 ## 6. Concurrency
 
@@ -48,7 +48,7 @@ MVP: none always-on. Scheduled invocations only: the webhook sweeper (minute-sca
 | PayPal capture | 10 s (configurable) | up to 2 immediate retries of the **same** call (same deterministic `PayPal-Request-Id`); afterwards no blind re-capture: resolve by reading PayPal (retention of request ids is undocumented, doc 08 §0) | Only that order; stays `CAPTURE_REQUESTED` |
 | AI provider | 60 s (configurable) | 1 retry on transient | Memo only; numbers unaffected |
 | Database | statement timeout | none automatic for writes outside idempotent paths | — |
-| PDF renderer | 30 s | none; user can retry | Export only |
+| PDF renderer | 30 s | none; user can retry | Export only (PDFKit server-side adapter, zero network, `ADR-012` Accepted) |
 
 PayPal retries a failed delivery up to 25 times over 3 days (doc 08 §0), but Nimphy does not depend on that: once an event is stored, the sweeper owns retries. Nimphy responds `5xx` when it could not store the event (or processing failed) and `2xx` only once the event row is durable. Circuit-breaking for AI (open after consecutive failures, auto half-open) is a simple in-memory/flag mechanism (**OPEN**).
 

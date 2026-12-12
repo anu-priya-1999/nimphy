@@ -22,16 +22,16 @@ Payment/entitlement integrity; users' unpublished book plans and cost data; acco
 | TH-10 | XSS via user text in UI/dossier | Output encoding; no `dangerouslySetInnerHTML` on user content; Markdown sanitiser; CSP |
 | TH-11 | CSRF | SameSite cookies + origin check + token on mutations |
 | TH-12 | SQL injection | Parameterised queries only; ORM/query builder; no string-built SQL |
-| TH-13 | SSRF | Server never fetches user-supplied URLs; `source_ref` is stored text; PDF renderer blocks network; webhook cert URL restricted to PayPal hosts |
+| TH-13 | SSRF | Server never fetches user-supplied URLs; `source_ref` is stored text; PDFKit adapter (`ADR-012` Accepted) has zero HTML interpretation, no remote resources, no browser rendering, and no outbound network access; webhook cert URL restricted to PayPal hosts |
 | TH-14 | Rule Pack tampering | Immutable published packs + content hash; operator-only publish; audit |
 | TH-15 | Secrets leakage | Env-managed secrets, never in repo/client bundle; centralized log scrubbing (`@nimphy/domain` redaction + `apps/web` JSON logger); safe stack-free error serialization; correlation ID validation (`^[A-Za-z0-9._-]{1,128}$`); fail-closed audit value validation (`AuditValidationError`); secret scanning in CI |
 | TH-16 | Denial of service / scraping | Rate limits, body limits, timeouts, cost caps |
 | TH-17 | Data loss | Backups and restore drills (§12) |
-| TH-18 | Malicious file/PDF injection | Renderer given sanitised content only; no remote resources; no user-uploaded files at MVP |
+| TH-18 | Malicious file/PDF injection | Programmatic PDFKit adapter (`ADR-012` Accepted) renders escaped/validated `DossierDocument` text only with locally bundled licensed fonts, zero HTML interpretation, no remote resources, and no user-uploaded files at MVP |
 | TH-19 | Supply-chain compromise | Lockfile, dependency audit in CI, minimal dependencies, pinned versions |
 | TH-20 | Double capture / double charge | Single capture initiator (EP-023) enforced structurally; compare-and-set under the order row lock; deterministic `PayPal-Request-Id` (≤ 38 chars); read-before-retry after ambiguous outcomes (doc 08 §3) |
 | TH-21 | Valid payment event silently lost or stuck | Persisted inbox with explicit status, lease and attempt budget; sweeper independent of PayPal retries; terminal failures alert; unmappable capture events never ignored; invariant queries (doc 08 §5.11) |
-| TH-22 | PII retained in payment payloads or deletion leaves orphans | Allow-listed `summary` is all processing needs; `raw_body` redacted at account deletion and after a legally reviewed window; two-phase deletion; backups handled by deletion-ledger replay (doc 06 §8) |
+| TH-22 | PII retained in payment payloads or deletion leaves orphans | Allow-listed `summary` is all processing needs; `raw_body` redacted at account deletion and after a legally reviewed window; two-phase deletion with durable, retryable purge orchestration for external dossier objects (`dossier_artifacts`, `ADR-013` Accepted); backups handled by deletion-ledger replay (doc 06 §8) |
 
 ## 3. Authentication
 
@@ -64,7 +64,7 @@ Dedicated endpoint; raw-body capture; max body size; signature verification (Pay
 ## 10. Data protection and privacy boundaries
 
 - Minimise: no collection beyond identity, case data, payment references.
-- Encryption in transit (TLS) and at rest (managed DB/storage defaults — verify with chosen host).
+- Encryption in transit (TLS) and at rest (managed DB/storage defaults — verify with chosen host). Object storage (`DossierStoragePort`, `ADR-013` Accepted) uses private buckets only (RustFS optional local Docker dev; future AWS S3 in a separate AWS account for Nimphy), with PostgreSQL authoritative for ownership, SHA-256 byte hashes, byte lengths, and lifecycle state.
 - AI boundary: only grounded run data and evidence summaries leave the system (doc 09 §9). Provider retention/training terms must be reviewed before launch.
 - No selling or sharing of user case data; no use of user data to train anything without explicit, separate consent (**OPEN** policy).
 - Explicit exclusion: KDP sales-report ingestion is out of MVP partly because of unresolved data-rights questions.
