@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
     "@clerk/nextjs": "^7.10.10",
     "@nimphy/ai": "workspace:*",
     "@nimphy/calc-engine": "workspace:*",
@@ -18,13 +19,17 @@
     "@nimphy/payments": "workspace:*",
     "@nimphy/persistence": "workspace:*",
     "@nimphy/rules": "workspace:*",
+    "dejavu-fonts-ttf": "2.37.3",
     "next": "16.4.5",
+    "pdfkit": "0.21.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/pdfkit": "0.17.7",
     "autoprefixer": "10.4.20",
     "postcss": "8.5.3",
-    "tailwindcss": "3.4.17"
+    "tailwindcss": "3.4.17",
+    "unpdf": "^3.1.0"
   }
 }

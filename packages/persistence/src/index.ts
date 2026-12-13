@@ -64,7 +64,15 @@ export {
   createPgCaseRepository,
   createPgCaseRepositoryForTransaction,
 } from './cases/case-repository';
-export { purgePendingBusinessCase, type PurgeCaseResult } from './cases/case-purge';
+export {
+  purgePendingBusinessCase,
+  purgePendingBusinessCaseWithArtifacts,
+  runPendingCasePurgeSweep,
+  type PurgeCaseResult,
+  type ExternalObjectDeleter,
+  type PurgeCaseWithArtifactsResult,
+  type PurgeSweepResult,
+} from './cases/case-purge';
 export type {
   BusinessCaseStatus,
   UpdatableCaseStatus,
@@ -158,6 +166,14 @@ export {
 } from './dossiers/dossier-repository';
 export type {
   DossierFormat,
+  DossierArtifactKind,
+  DossierArtifactRecord,
+  DossierUploadIntentStatus,
+  DossierUploadIntentRecord,
+  PreparePdfUploadIntentInput,
+  PreparePdfUploadIntentResult,
+  CreateOrReusePdfDossierWithArtifactsInput,
+  CreateOrReusePdfDossierWithArtifactsResult,
   DossierRecord,
   DossierWithRunContext,
   CreateDossierSnapshotInput,

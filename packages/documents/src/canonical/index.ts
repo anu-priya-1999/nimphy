@@ -1,0 +1,15 @@
+export {
+  CANONICAL_DOCUMENT_CONTENT_TYPE,
+  type SerializedCanonicalDossier,
+  type LogicalPdfArtifactHashInput,
+  type DossierArtifactObjectKeyInput,
+  type CanonicalDocumentObjectKeyInput,
+  type PdfObjectKeyInput,
+  computeSha256Prefixed,
+  extractSha256Hex,
+  computeLogicalPdfArtifactHash,
+  buildCanonicalDocumentObjectKey,
+  buildPdfObjectKey,
+  serializeCanonicalDossierDocument,
+  parseAndValidateCanonicalDossierDocument,
+} from './canonical-document';

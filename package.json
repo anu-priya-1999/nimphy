@@ -23,6 +23,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:db": "node scripts/run-db-tests.mjs",
+    "test:storage": "node scripts/run-storage-tests.mjs",
     "db:bootstrap": "node scripts/db-bootstrap.mjs",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:finalize-rule-publisher": "node scripts/db-finalize-rule-publisher.mjs",

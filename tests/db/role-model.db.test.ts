@@ -422,8 +422,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
     // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001–004
     const report = await runMigrations(migratorLoginPool, { migrationsDir: MIGRATIONS_DIR });
 
-    expect(report.totalMigrations).toBe(5);
-    expect(report.appliedCount).toBe(5);
+    expect(report.totalMigrations).toBe(6);
+    expect(report.appliedCount).toBe(6);
     expect(report.skippedCount).toBe(0);
     expect(report.migrations[0]?.name).toBe('initial_schema');
     expect(report.migrations[0]?.status).toBe('applied');
@@ -435,6 +435,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
     expect(report.migrations[3]?.status).toBe('applied');
     expect(report.migrations[4]?.name).toBe('dossiers');
     expect(report.migrations[4]?.status).toBe('applied');
+    expect(report.migrations[5]?.name).toBe('dossier_artifacts_and_lifecycle');
+    expect(report.migrations[5]?.status).toBe('applied');
 
     // Confirm metadata was recorded in nimphy_meta.schema_migrations
     const client = await migratorLoginPool.connect();
@@ -443,7 +445,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       const res = await client.query(
         'SELECT version, name FROM nimphy_meta.schema_migrations ORDER BY version ASC;',
       );
-      expect(res.rows).toHaveLength(5);
+      expect(res.rows).toHaveLength(6);
       expect(res.rows[0].version).toBe(1);
       expect(res.rows[0].name).toBe('initial_schema');
       expect(res.rows[1].version).toBe(2);
@@ -491,7 +493,11 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
         'audit_log',
         'business_cases',
         'calculation_runs',
+        'case_purge_jobs',
+        'case_purge_object_tasks',
         'case_revisions',
+        'dossier_artifacts',
+        'dossier_upload_intents',
         'dossiers',
         'evidence_items',
         'idempotency_keys',
@@ -967,8 +973,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
 
         try {
           const rep = await runMigrations(migTargetPool, { migrationsDir: MIGRATIONS_DIR });
-          expect(rep.appliedCount).toBe(5);
-          expect(rep.totalMigrations).toBe(5);
+          expect(rep.appliedCount).toBe(6);
+          expect(rep.totalMigrations).toBe(6);
         } finally {
           await migTargetPool.end();
         }

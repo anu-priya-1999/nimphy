@@ -1,0 +1,9 @@
+# STEP-023 — PDF Generation, Immutable Artifacts & S3-Compatible Object Storage
+
+Implement the STEP-023 vertical slice in the Nimphy repository:
+
+- **PDF Generation (`ADR-012`):** Define pure `PdfPort` in `@nimphy/documents` (`@nimphy/domain` only) and implement `PdfKitAdapter` (`pdfkit@0.21.0`) in `apps/web/lib/dossiers/pdfkit-adapter.ts` using locally bundled `dejavu-fonts-ttf@2.37.3` fonts, deterministic metadata, controlled timestamps, `normalizeUntrustedText`, and zero HTML/JS/network access.
+- **Object Storage (`ADR-013`):** Define pure `DossierStoragePort` in `@nimphy/documents` and implement `S3DossierStorageAdapter` (`@aws-sdk/client-s3@3.1189.0`) in `apps/web/lib/dossiers/s3-storage-adapter.ts` with configurable endpoints (optional local RustFS `1.0.7` via `docker-compose.yml` `--profile storage`; future AWS S3 via IAM roles).
+- **Two-Artifact Historical Integrity:** Persist `dossier_artifacts` (`canonical_document` + `pdf`) with tenant/case/dossier-version-scoped object keys (`dossiers/{userId}/{caseId}/{dossierId}/...`) in Migration `006_dossier_artifacts_and_lifecycle.sql` alongside `dossier_upload_intents` (`target_dossier_id` pre-allocated before external upload) for crash-recoverable uploads, intent reuse on retry, renderer-upgrade versioning, and orphan reconciliation.
+- **Durable Purge Lifecycle:** Implement `case_purge_jobs` and `case_purge_object_tasks` with `SECURITY DEFINER` lifecycle functions (`nimphy_prepare_case_purge`, `nimphy_record_case_purge_task_result`, `nimphy_record_case_purge_failure`, `nimphy_list_pending_deletion_cases`, and updated `nimphy_purge_business_case`) so external objects are durably deleted before PostgreSQL cascade deletion.
+- **Boundaries Preserved:** No `EP-019` paid download route, no presigned URLs, no payments/entitlements, no production AI invocation, and no AWS cloud provisioning.

@@ -7,11 +7,11 @@ This document is the living record of the system state, architecture decisions, 
 ## 1. System Status & Roadmap Position
 
 - **Architecture Package Version:** 0.4.0
-- **Current Phase:** Phase 5 (Dossier Export — Immutable Versioned Snapshots & OQ-004 Free Preview)
-- **Current Step:** STEP-022B (Dossier Assembly, Immutable Snapshots & Free Preview — Implemented on 2026-12-11)
+- **Current Phase:** Phase 5 (Dossier Export — PDF Rendering, Immutable Artifacts & Object Storage Foundation)
+- **Current Step:** STEP-023 (PDF Rendering, Immutable Dual Artifacts, Upload Recovery & Durable Purge — Implemented on 2026-12-12)
 - **Actual Implementation Status:** STEP-010 formally accepted by repository owner on 2026-11-26. STEP-011 implemented and verified. STEP-012 formally accepted by repository owner on 2026-11-28. STEP-013 implemented and verified on 2026-11-29. STEP-014 formally accepted by repository owner on 2026-11-29. STEP-015 formally accepted by repository owner on 2026-11-30. STEP-016 implemented on 2026-11-30 (**Implemented — Awaiting Formal Owner Review**). STEP-017 implemented on 2026-12-06 (**Implemented — Awaiting Formal Owner Review**). STEP-018 implemented on 2026-12-07 (**Implemented — Awaiting Formal Owner Review**). STEP-019 implemented on 2026-12-08 (**Implemented — Awaiting Formal Owner Review**). STEP-020 implemented on 2026-12-08 and audit-remediated on 2026-12-09 (**Implemented — Awaiting Formal Owner Review**). STEP-021 evaluation harness implemented and audit-remediated on 2026-12-09, and remaining STEP-021 prerequisites completed on 2026-12-10: Migration 004 (`memos`, `ai_invocations`), `PgMemoRepository` (`packages/persistence/src/memos/`), `EP-011` (`POST /api/v1/runs/{runId}/memos`) and `EP-012` (`GET /api/v1/memos/{memoId}`), ADR-017 fail-closed production AI disablement (`FakeLlmAdapter` restricted to dev/test), daily AI invocation budget caps (`ERR-AI-003`), `/cases/[id]/runs/[runId]/memo` (`MemoView`), and STEP-013 `unitContributionMinor: null` preservation across `@nimphy/ai` and `@nimphy/documents`. STEP-022A implemented and audit-remediated on 2026-12-10, and **STEP-022B implemented on 2026-12-11**: Migration `005_dossiers.sql`, `PgDossierRepository`, pure `projectDossierFreePreview` (`DossierFreePreview` DTO), `getDossierFreePreviewUseCase` (deterministic snapshot creation/reuse without AI/memo invocation), `EP-013` (`GET /api/v1/runs/{runId}/dossier/preview`), and `/cases/[id]/runs/[runId]/dossier` (`DossierPreviewView`).
 - **Strategic Alignment:** Long-term product vision, competitive differentiation, customer segmentation, 6-pillar capability framework, and repository alignment documented in [product-strategy.md](product-strategy.md) (Canonical Master Product Vision & Strategy).
-- **Next Authorized Step:** **STEP-023** (PDF rendering & object storage foundation — `ADR-012` and `ADR-013` **Accepted** on 2026-12-12; explicitly authorized for implementation by the product owner). (`ADR-017` production AI provider selection, `ADR-018`, and `OQ-007` remain OPEN; full paid PDF downloads and `EP-019` remain STEP-028.)
+- **Next Authorized Step:** **STEP-024** (Awaiting formal owner authorization. `ADR-017` production AI provider selection, `ADR-018`, and `OQ-007` remain OPEN; full paid PDF downloads and `EP-019` remain STEP-028.)
 
 ---
 
@@ -48,6 +48,11 @@ All versions confirmed against repository manifests and `pnpm-lock.yaml`:
 | **Database Engine**        | PostgreSQL                     | `16.x` / `18.6` | Relational system of record; PostgreSQL 16.16 verified in CI, PostgreSQL 18.6 verified locally; backward-compatible |
 | **Database Driver**        | pg                             | `8.23.1`        | Official Node PostgreSQL client pinned in `packages/persistence` for migrations & pool                              |
 | **Database Type Defs**     | @types/pg                      | `8.23.1`        | TypeScript definitions for pg driver pinned in `packages/persistence`                                               |
+| **PDF Renderer**           | pdfkit                         | `0.21.0`        | Server-side programmatic PDF renderer (`apps/web/lib/dossiers/pdfkit-adapter.ts`, MIT license; `ADR-012`)           |
+| **PDF Type Defs**          | @types/pdfkit                  | `0.17.7`        | TypeScript definitions for `pdfkit` pinned in `apps/web` `devDependencies`                                          |
+| **PDF Font Bundle**        | dejavu-fonts-ttf               | `2.37.3`        | Locally bundled Unicode TTF fonts (`apps/web/assets/fonts/dejavu-2.37.3/`, DejaVu license)                          |
+| **Object Storage SDK**     | @aws-sdk/client-s3             | `3.1189.0`      | Official AWS SDK v3 S3 client (`apps/web/lib/dossiers/s3-storage-adapter.ts`, Apache-2.0; `ADR-013`)                |
+| **Local Object Storage**   | RustFS                         | `1.0.7`         | Optional local S3-compatible storage (`docker-compose.yml` `--profile storage` & `pnpm test:storage`)               |
 | **Continuous Integration** | GitHub Actions                 | `ci.yml`        | Full history checkout (`fetch-depth: 0`), multi-commit PR/push validation, format, typecheck, lint, tests           |
 
 ---
@@ -1112,3 +1117,20 @@ nimphy/
    - `ADR-017`, `ADR-018`, and `OQ-007` remain **OPEN**; no AWS deployment or cloud spending now.
    - **External-object purge lifecycle (STEP-023 & STEP-030):** STEP-023 introduces persistent canonical dossier and PDF artifacts and includes durable, retryable deletion handling for those artifacts when a case is purged (deleting external objects before the PostgreSQL row delete while authoritative keys are still known, recording `purge_last_error`/`purge_attempts` on failure, and preserving database/object-storage consistency and crash recoverability per doc 06 §8). STEP-030 may extend or generalize stored-file deletion for later capabilities and completes full account deletion, redaction, tombstoning, and the deletion ledger.
    - **Next Authorized Step:** **STEP-023** is explicitly authorized for implementation by the product owner (with `ADR-012` and `ADR-013` Accepted on 2026-12-12).
+
+---
+
+## 30. STEP-023 — PDF Rendering, Immutable Artifacts & S3-Compatible Object Storage (2026-12-12)
+
+1. **Pure Ports & Canonical Serialization (`@nimphy/documents`):**
+   - Added provider-independent `PdfPort` and `DossierStoragePort` contracts (`packages/documents/src/ports/`), keeping `@nimphy/documents` strictly dependent on `@nimphy/domain` only.
+   - Added `serializeCanonicalDossierDocument` and `parseAndValidateCanonicalDossierDocument` (`packages/documents/src/canonical/canonical-document.ts`) with three distinct hashes (`canonicalDocumentHash`, `logicalArtifactHash`, `pdfBytesHash`) and tenant/case/dossier-version-scoped object keys (`dossiers/{userId}/{caseId}/{dossierId}/canonical/{hex}.json`, `dossiers/{userId}/{caseId}/{dossierId}/pdf/{hex}.pdf`).
+2. **Server-Side PDFKit Adapter (`apps/web/lib/dossiers/pdfkit-adapter.ts`):**
+   - Pinned `pdfkit@0.21.0`, `@types/pdfkit@0.17.7`, and locally bundled `dejavu-fonts-ttf@2.37.3` (`apps/web/assets/fonts/dejavu-2.37.3/`), with `serverExternalPackages: ['pdfkit']` in `apps/web/next.config.mjs`.
+   - Enforces controlled metadata timestamps, repeated headers/footers, pagination, `unitContribution: null` as `Unavailable`, `normalizeUntrustedText`, zero HTML/JS evaluation, and zero outbound network calls; verified repeat-render byte-identical determinism.
+3. **S3-Compatible Object Storage & RustFS (`apps/web/lib/dossiers/s3-storage-adapter.ts`, `docker-compose.yml`, `scripts/run-storage-tests.mjs`):**
+   - Pinned `@aws-sdk/client-s3@3.1189.0` behind `DossierStoragePort` with HTTPS enforcement for non-local endpoints, SHA-256 verification on upload/download, idempotent reuse, and collision rejection.
+   - Added optional `docker-compose.yml` (`--profile storage`, `rustfs/rustfs:1.0.7`) and `pnpm test:storage` integration suite against real RustFS `1.0.7`.
+4. **Migration 006, Upload Recovery & Durable Purge (`packages/persistence/migrations/006_dossier_artifacts_and_lifecycle.sql`, `packages/persistence/src/dossiers/`, `packages/persistence/src/cases/case-purge.ts`):**
+   - Added immutable `public.dossier_artifacts`, crash-recoverable `public.dossier_upload_intents`, and mutable purge ledger tables `public.case_purge_jobs` + `public.case_purge_object_tasks` with `SECURITY DEFINER` lifecycle functions (`nimphy_prepare_case_purge`, `nimphy_record_case_purge_task_result`, `nimphy_record_case_purge_failure`, `nimphy_list_pending_deletion_cases`, and updated `nimphy_purge_business_case`).
+   - Added `generateDossierPdfArtifactsUseCase`, `reconcileOrphanedDossierUploads`, and `loadAndVerifyCanonicalDossierFromStorage` (`apps/web/lib/dossiers/generate-pdf-use-case.ts`) using `preparePdfUploadIntent` (pre-allocating and persisting `target_dossier_id` + version-scoped keys before external upload, reusing identical intents on crash/retry, and reusing existing completed dossier versions on repeat calls) without exposing `EP-019` or bypassing paid memo/entitlement boundaries.

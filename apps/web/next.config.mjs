@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ['pdfkit'],
   transpilePackages: [
     '@nimphy/ai',
     '@nimphy/calc-engine',

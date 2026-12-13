@@ -13,7 +13,9 @@ export default defineConfig({
       '**/node_modules/**',
       '**/dist/**',
       '**/*.db.test.{ts,tsx}',
+      '**/*.storage.test.{ts,tsx}',
       'tests/db/**',
+      'tests/storage/**',
       'tests/e2e/**',
     ],
     coverage: {

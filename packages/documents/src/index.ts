@@ -105,3 +105,37 @@ export {
   DOSSIER_LOCKED_SECTIONS,
   projectDossierFreePreview,
 } from './preview';
+
+// Canonical Document Serialization & Hash Separation (STEP-023)
+export {
+  CANONICAL_DOCUMENT_CONTENT_TYPE,
+  type SerializedCanonicalDossier,
+  type LogicalPdfArtifactHashInput,
+  type DossierArtifactObjectKeyInput,
+  type CanonicalDocumentObjectKeyInput,
+  type PdfObjectKeyInput,
+  computeSha256Prefixed,
+  extractSha256Hex,
+  computeLogicalPdfArtifactHash,
+  buildCanonicalDocumentObjectKey,
+  buildPdfObjectKey,
+  serializeCanonicalDossierDocument,
+  parseAndValidateCanonicalDossierDocument,
+} from './canonical';
+
+// Provider-Independent Ports (ADR-012, ADR-013)
+export {
+  PDF_CONTENT_TYPE,
+  type PdfRenderRequest,
+  type PdfRenderMetadata,
+  type PdfRenderResult,
+  type PdfPort,
+  type DossierArtifactKind,
+  type StorageObjectMetadata,
+  type StoragePutRequest,
+  type StoragePutResult,
+  type StorageGetResult,
+  type StorageHeadResult,
+  type StorageDeleteResult,
+  type DossierStoragePort,
+} from './ports';
