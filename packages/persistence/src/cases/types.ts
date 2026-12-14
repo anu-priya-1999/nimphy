@@ -82,8 +82,19 @@ export interface UpdateCaseInput {
 export interface RequestCaseDeletionInput {
   readonly userId: UserId;
   readonly caseId: CaseId;
+  readonly acknowledgePaidLoss: boolean;
   readonly correlationId: string;
 }
+
+export type RequestCaseDeletionResult =
+  | { readonly status: 'not_found' }
+  | { readonly status: 'payment_in_flight' }
+  | { readonly status: 'paid_loss_unacknowledged' }
+  | {
+      readonly status: 'deletion_requested';
+      readonly revokedEntitlementCount: number;
+      readonly expiredOrderCount: number;
+    };
 
 export interface SaveRevisionInput {
   readonly userId: UserId;
@@ -127,7 +138,7 @@ export interface CaseRepository {
   listCases(input: ListCasesInput): Promise<ListCasesResult>;
   getCaseWithLatestRevision(input: GetCaseInput): Promise<GetCaseResult | null>;
   updateCase(input: UpdateCaseInput): Promise<BusinessCaseRecord | null>;
-  requestCaseDeletion(input: RequestCaseDeletionInput): Promise<{ requested: boolean }>;
+  requestCaseDeletion(input: RequestCaseDeletionInput): Promise<RequestCaseDeletionResult>;
   saveRevision(input: SaveRevisionInput): Promise<CaseRevisionRecord | null>;
   getRevision(input: GetRevisionInput): Promise<GetRevisionResult | null>;
   getRevisionByIdForUser?(input: GetRevisionByIdInput): Promise<GetRevisionResult | null>;

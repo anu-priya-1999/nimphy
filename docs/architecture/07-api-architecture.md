@@ -308,7 +308,7 @@ A duplicate event id is **never** treated as proof of successful processing; the
 
 - EP-005: phase 1 (one transaction) hides the case, revokes its active entitlements, expires unpaid open orders; refused with `ERR-LIFE-001` while an order is `CAPTURE_REQUESTED`; requires `acknowledgePaidLoss=true` when an active entitlement exists (`ERR-LIFE-002`). Phase 2 purges content and stored files; orders and payment records remain in minimised form.
 - EP-021: the same for every case of the account, then redaction and tombstoning of the user row (the row is removed only when the user has no orders). Requires recent authentication (OPEN).
-- Neither endpoint refunds anything; refund policy is OPEN (OQ-007).
+- Neither endpoint initiates or implies a payment refund (ADR-018 Accepted / OQ-007 Closed 2026-12-13).
 
 ## 7. Idempotency
 

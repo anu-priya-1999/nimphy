@@ -172,7 +172,7 @@ None of these is browser-supplied. Algorithm (single transaction):
 3. Evaluate the transition table (§6) against the **current** status. If already at or past the target with the same capture id ⇒ no-op result `ALREADY_APPLIED`. If it contradicts (different capture id, impossible regression) ⇒ `REJECTED`.
 4. Apply the transition; write `paypal_capture_id`, `capture_status`, `updated_at`.
 5. On `COMPLETED`: `insert into entitlements … on conflict (order_id) do nothing`.
-6. On `REFUNDED`/`REVERSED`: set the entitlement to `revoked` (`revoke_reason = 'refund' | 'reversal'`) per OQ-007 policy (default proposal: revoke; OPEN).
+6. On `REFUNDED`/`REVERSED`: set the entitlement to `revoked` (`revoke_reason = 'refund' | 'reversal'`) per ADR-018 Accepted / OQ-007 Closed (2026-12-13).
 7. Write `audit_log`. Commit.
 
 Because steps 3–5 run under the order row lock and the entitlement has a unique `order_id`, an entitlement cannot be granted twice even if S1, S2 and S3 all fire concurrently.
@@ -433,7 +433,7 @@ stateDiagram-v2
 | `CAPTURE_REQUESTED → COMPLETED` | S1, S2 or S3, validated | **grant** |
 | `CAPTURE_REQUESTED → FAILED` | S1, S2 (`DENIED`), S3 | none |
 | `CAPTURE_REQUESTED → CAPTURE_REQUESTED` | EP-023 only, when `capture_requested_at` is older than the lease and S3 shows no capture exists; same request id | none |
-| `COMPLETED → REFUNDED/REVERSED` | S2 or S3 | **revoke** (policy OPEN) |
+| `COMPLETED → REFUNDED/REVERSED` | S2 or S3 | **revoke** (ADR-018 Accepted) |
 | `APPROVAL_PENDING/APPROVED → EXPIRED` | TTL job | none |
 | `CAPTURE_REQUESTED → EXPIRED` | S3 only: PayPal read shows no capture for the order **and** `now > expires_at + grace` | none |
 | Any other pair | — | rejected; event `REJECTED` or request `409` |
@@ -445,8 +445,8 @@ Order approval TTL default proposal 3 hours (*Assumption — not yet validated*:
 - Granted only in `settleCapture` (§4) when the order becomes `COMPLETED`.
 - `entitlements.status ∈ {active, revoked}`; `revoke_reason ∈ {refund, reversal, case_deleted, account_deleted, operator}`.
 - Export endpoints check `status = 'active'` for (user, case) on **every** download.
-- Refund/reversal: revoke (default proposal, OPEN, OQ-007/ADR-018). Already-downloaded files cannot be recalled (stated in terms, legal text OPEN).
-- Case deletion and account deletion revoke entitlements in their phase-1 transaction (doc 06 §8); no refund is implied (policy OPEN). Phase 1 expires unpaid open orders and is **refused** (`ERR-LIFE-001`) while any order is `CAPTURE_REQUESTED`, so deletion can never race an in-flight capture. Settlement of orders whose case was purged (`case_id` null) still works (refund/reversal events only mark the order; the entitlement is already `revoked`).
+- Refund/reversal: revoke with `revoke_reason = 'refund' | 'reversal'` (ADR-018 Accepted / OQ-007 Closed 2026-12-13). Already-downloaded files cannot be recalled (stated in terms, legal text OPEN).
+- Case deletion and account deletion revoke entitlements in their phase-1 transaction (doc 06 §8); no refund is initiated or implied (ADR-018 Accepted / OQ-007 Closed 2026-12-13). Phase 1 expires unpaid open orders and is **refused** (`ERR-LIFE-001`) while any order is `CAPTURE_REQUESTED`, so deletion can never race an in-flight capture. Settlement of orders whose case was purged (`case_id` null) still works (refund/reversal events only mark the order; the entitlement is already `revoked`).
 
 ## 8. Reconciliation
 

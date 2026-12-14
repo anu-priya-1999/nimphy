@@ -89,6 +89,7 @@ export type {
   GetCaseResult,
   UpdateCaseInput,
   RequestCaseDeletionInput,
+  RequestCaseDeletionResult,
   SaveRevisionInput,
   GetRevisionInput,
   GetRevisionByIdInput,
@@ -181,3 +182,11 @@ export type {
   CreateOrReuseDossierSnapshotResult,
   DossierRepository,
 } from './dossiers/types';
+
+// Payments Claim/Lease SQL (STEP-024)
+export { claimPaymentEventForProcessing, fetchDuePaymentEventIds } from './payments/index';
+export type {
+  PaymentEventProcessingStatus,
+  ClaimPaymentEventInput,
+  ClaimPaymentEventResult,
+} from './payments/index';

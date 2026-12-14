@@ -59,7 +59,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | FR-017 | Export endpoints enforce Entitlement server-side | P0 | 402/403 without entitlement |
 | FR-018 | Authentication and per-user data isolation | P0 | Authorization tests (doc 12) |
 | FR-019 | Price points configurable (supports $39/$59/$99 experiments) | P1 | No price hard-coded in UI or API |
-| FR-020 | Refund/reversal events revoke or flag entitlement per policy (**OPEN** OQ-007) | P1 | State machines in doc 08 §5–6 |
+| FR-020 | Refund/reversal events revoke entitlement per policy (ADR-018 Accepted / OQ-007 Closed 2026-12-13: revoke with `revoke_reason = 'refund' \| 'reversal'`) | P1 | State machines in doc 08 §5–6 |
 | FR-021 | Audit log of security- and money-relevant actions | P0 | Doc 06 `audit_log` |
 | FR-022 | Account data export and two-phase account deletion on request (tombstoned user row, content purge, minimised retained payment records, backups handled by ledger replay) | P1 | Doc 06 §8; retention periods and legal basis **OPEN — requires legal review** |
 | FR-023 | Admin/operator tooling for Rule Pack publication and payment reconciliation, minimal and non-public | P1 | CLI or restricted route; **OPEN** form |
@@ -125,7 +125,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | OQ-004 | What is free vs paid (preview vs export)? | **Closed (2026-12-10):** Adopt the freemium split. Free preview includes the executive summary, headline financial metrics, high-level break-even information, missing-evidence warnings, and disclaimers. Paid content includes detailed scenarios, sensitivity analysis, calculation trace, full evidence, and memo content. Exclusion is enforced server-side; free preview must not trigger paid AI generation. |
 | OQ-005 | Which marketplaces and formats are in MVP? | OPEN |
 | OQ-006 | Source of truth and refresh cadence for official royalty/cost rules | OPEN |
-| OQ-007 | Refund policy and entitlement behaviour on refund/reversal | OPEN |
+| OQ-007 | Refund policy and entitlement behaviour on refund/reversal | **Closed (2026-12-13, ADR-018 Accepted):** Per-case `dossier_export` entitlement (covers eligible dossier exports across calculation runs, revisions, and regenerated dossier versions; no subscriptions or recurring billing). Verified refund revokes active entitlement with `revoke_reason = 'refund'`; verified reversal revokes with `revoke_reason = 'reversal'`. Case deletion requires `acknowledgePaidLoss = true` when an active entitlement exists, atomically revokes with `revoke_reason = 'case_deleted'`, expires eligible unpaid open orders, implies/initiates no refund, and blocks with `409 ERR-LIFE-001` if an order is `CAPTURE_REQUESTED`. Entitlements are granted only via canonical `settleCapture`, never from redirects or client data. |
 | OQ-008 | Is a concierge phase (manual dossiers) run before building billing? | OPEN |
 | OQ-009 | Tax/VAT handling for sales | OPEN — requires legal/tax advice |
 | OQ-010 | Account model: required sign-in before calculation, or anonymous until checkout? | **Closed (2026-11-26):** Visitors may run non-persistent calculations anonymously without signing in; sign-in is required before creating/saving a persistent business case or accessing persistent user-specific data. |

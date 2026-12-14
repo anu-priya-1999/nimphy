@@ -28,6 +28,7 @@ import type {
   ListCasesInput,
   ListCasesResult,
   RequestCaseDeletionInput,
+  RequestCaseDeletionResult,
   SaveRevisionInput,
   UpdateCaseInput,
 } from '@nimphy/persistence';
@@ -161,13 +162,27 @@ class InMemoryCaseRepository implements CaseRepository {
     return updated;
   }
 
-  async requestCaseDeletion(input: RequestCaseDeletionInput): Promise<{ requested: boolean }> {
+  readonly paymentInFlightCaseIds = new Set<CaseId>();
+  readonly activeEntitlementCaseIds = new Set<CaseId>();
+
+  async requestCaseDeletion(input: RequestCaseDeletionInput): Promise<RequestCaseDeletionResult> {
     const c = this.cases.get(input.caseId);
     if (!c || c.userId !== input.userId || c.status === 'pending_deletion') {
-      return { requested: false };
+      return { status: 'not_found' };
     }
+    if (this.paymentInFlightCaseIds.has(c.id)) {
+      return { status: 'payment_in_flight' };
+    }
+    if (this.activeEntitlementCaseIds.has(c.id) && !input.acknowledgePaidLoss) {
+      return { status: 'paid_loss_unacknowledged' };
+    }
+    const hadEntitlement = this.activeEntitlementCaseIds.delete(c.id);
     this.cases.set(c.id, { ...c, status: 'pending_deletion' });
-    return { requested: true };
+    return {
+      status: 'deletion_requested',
+      revokedEntitlementCount: hadEntitlement ? 1 : 0,
+      expiredOrderCount: 0,
+    };
   }
 
   async saveRevision(input: SaveRevisionInput): Promise<CaseRevisionRecord | null> {
@@ -880,5 +895,52 @@ describe('STEP-012 Case and Revision Use-Cases + API', () => {
       deps,
     );
     expect(badEv.status).toBe(422);
+  });
+
+  it('enforces ERR-LIFE-001 for CAPTURE_REQUESTED and ERR-LIFE-002 for active entitlement unless acknowledgePaidLoss=true', async () => {
+    const createRes = await handleCreateCase(
+      makeRequest('POST', 'http://localhost:3000/api/v1/cases', {
+        body: { title: 'Paid Case' },
+      }),
+      deps,
+    );
+    const { id: caseId } = await createRes.json();
+    const typedCaseId = parseCaseId(caseId);
+
+    // 1. In-flight payment blocks deletion with 409 ERR-LIFE-001 even if acknowledgePaidLoss=true
+    caseRepo.paymentInFlightCaseIds.add(typedCaseId);
+    caseRepo.activeEntitlementCaseIds.add(typedCaseId);
+    const inFlightRes = await handleDeleteCase(
+      makeRequest(
+        'DELETE',
+        `http://localhost:3000/api/v1/cases/${caseId}?acknowledgePaidLoss=true`,
+      ),
+      caseId,
+      deps,
+    );
+    expect(inFlightRes.status).toBe(409);
+    expect((await inFlightRes.json()).code).toBe('ERR-LIFE-001');
+
+    // 2. Active entitlement without acknowledgePaidLoss=true blocks with 409 ERR-LIFE-002
+    caseRepo.paymentInFlightCaseIds.delete(typedCaseId);
+    const unackedRes = await handleDeleteCase(
+      makeRequest('DELETE', `http://localhost:3000/api/v1/cases/${caseId}`),
+      caseId,
+      deps,
+    );
+    expect(unackedRes.status).toBe(409);
+    expect((await unackedRes.json()).code).toBe('ERR-LIFE-002');
+
+    // 3. Explicit acknowledgePaidLoss=true succeeds with 202
+    const ackedRes = await handleDeleteCase(
+      makeRequest(
+        'DELETE',
+        `http://localhost:3000/api/v1/cases/${caseId}?acknowledgePaidLoss=true`,
+      ),
+      caseId,
+      deps,
+    );
+    expect(ackedRes.status).toBe(202);
+    expect((await ackedRes.json()).status).toBe('deletion_requested');
   });
 });

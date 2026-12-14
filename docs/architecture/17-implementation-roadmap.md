@@ -130,12 +130,13 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 - **Scope:** implement `PdfPort` (PDFKit in server-side adapter; `@nimphy/documents` remains pure depending only on `@nimphy/domain`; locally bundled licensed fonts; Unicode support; deterministic metadata recording renderer and font bundle versions; controlled timestamps; zero HTML interpretation, remote resources, browser rendering, or outbound network access; verify Node.js 24 and Next.js production build compatibility) and `DossierStoragePort` (official AWS SDK v3 with configurable endpoints; RustFS optional local Docker dev; AWS S3 future production in a separate Nimphy AWS account; no AWS resources, buckets, credentials, or cloud spending in STEP-023); Migration `006` for `dossier_artifacts` storing canonical `DossierDocument` serialization and rendered PDF bytes with distinct object keys, SHA-256 byte hashes, byte lengths, and content types (without overloading `dossiers.storage_key`; PostgreSQL authoritative); and **durable, retryable external-object deletion handling** for STEP-023 dossier and PDF artifacts when a case is purged (deleting external objects before the PostgreSQL row delete so authoritative keys remain known, recording `purge_last_error`/`purge_attempts` on failure, and preserving database/object-storage consistency and crash recoverability). **Boundaries:** full paid PDF downloads and `EP-019` remain STEP-028; no payments or entitlement implementation; STEP-030 may extend or generalize stored-file deletion for later capabilities. **Tests:** PDF text/Unicode/metadata/determinism assertions, XSS/injection payload tests, zero network, Node.js 24 + Next.js production build verification, dual-artifact storage/hash integrity tests, and durable, retryable artifact purge and crash-recovery tests. **Docs:** 05, 06, 07, 11, 13, 15, 16, 17, 18, DESIGN.md.
 
 ### STEP-024 Payments schema and pure state machines (no PayPal calls yet)
+- **Status:** **Implemented and verified** (`ADR-018` Accepted / `OQ-007` Closed on 2026-12-13; implemented on 2026-12-13; audited and verified on 2026-12-14).
 - **Objective:** the payment data model and decision logic, testable without PayPal.
 - **Scope:** migration for `price_points`, `orders`, `payment_events`, `entitlements` exactly as doc 06 §4 (statuses, partial unique indexes, `CHECK`s, `RESTRICT`/`SET NULL` links); pure order-transition table and `settleCapture` decision function (doc 08 §4, §6); webhook claim/lease SQL (doc 08 §5.4); case-deletion guards added to STEP-012's delete use-case (`ERR-LIFE-001`/`002`, phase-1 revocation and order expiry).
 - **Depends on:** 010, 012 (cases and `business_cases` deletion status), 014. **Files:** `packages/payments/**`, `packages/persistence/migrations/**`.
 - **Acceptance:** every transition in doc 08 §6 allowed or rejected exactly as tabled; one entitlement per order and one open order per case enforced by the database; entitlement `CHECK` blocks purging a case with an active entitlement; FK behaviour matches doc 06 §6.
-- **Tests:** transition-table tests, property test over evidence interleavings (doc 08 §10), constraint tests, claim/lease tests under concurrency, lock-order test. **Verify:** `pnpm test:integration` `[UNVERIFIED]`. **Exit:** pure logic at 100% branch coverage. **Docs:** 06, 08, DESIGN.md.
-- **Decision gate:** ADR-018 (entitlement scope, refund policy) must be decided or the default (per case, revoke on refund) explicitly accepted.
+- **Tests:** transition-table tests, property test over evidence interleavings (doc 08 §10), constraint tests, claim/lease tests under concurrency, lock-order test. **Verify:** `pnpm test:db`. **Exit:** pure logic at 100% branch coverage. **Docs:** 06, 08, DESIGN.md.
+- **Decision gate:** ADR-018 (entitlement scope, refund policy) **Accepted on 2026-12-13** (OQ-007 Closed: per-case `dossier_export`, revoke on refund/reversal/case deletion, `acknowledgePaidLoss = true` required on paid case deletion, `settleCapture`-only grant).
 
 ### STEP-025 PayPal port, authentication and order creation (sandbox)
 - **Objective:** create a local order and a PayPal order and return an approval URL.
@@ -165,7 +166,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 ### STEP-029 Reconciliation, expiry, refunds/reversals and payment monitoring
 - **Objective:** close every recovery path and make stuck payments visible.
 - **Scope:** reconciliation job (S3 reads, never captures); order expiry including read-only `CAPTURE_REQUESTED → EXPIRED`; refund/reversal handling per the decided policy; monitoring queries and alerts of doc 08 §5.11 (oldest unprocessed event, high attempts, terminal/rejected events, stuck captures, the two entitlement invariants); `FAILED_TERMINAL` runbook.
-- **Depends on:** 027. **Decision gate:** OQ-007 / ADR-018 decided before this step.
+- **Depends on:** 027. **Decision gate:** OQ-007 / ADR-018 **Accepted on 2026-12-13**.
 - **Tests:** missed-event recovery, abandoned approval, crash after capture before settlement, seeded stuck cases and invariant violations. **Exit:** invariants checked in CI against seeded data. **Docs:** 08, 13, 15, DESIGN.md.
 
 ### STEP-030 Data lifecycle: two-phase deletion, purge, redaction, ledger
@@ -193,7 +194,7 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 | ADR-011 identity provider | STEP-011 |
 | ADR-017 AI provider and model (OPEN — production selection explicitly deferred 2026-12-10; `FakeLlmAdapter` dev/test only; production AI generation disabled) | Before enabling production AI generation |
 | ADR-012 PDF renderer, ADR-013 dossier storage (**Accepted 2026-12-12**) | STEP-023 |
-| ADR-018 / OQ-007 entitlement scope and refund policy (OQ-003 dossier cardinality/lifecycle closed 2026-12-10) | STEP-024 (default) and STEP-029 (final) |
+| ADR-018 / OQ-007 entitlement scope and refund policy (OQ-003 dossier cardinality/lifecycle closed 2026-12-10; ADR-018 / OQ-007 **Accepted 2026-12-13**) | STEP-024 (schema & pure state machines) and STEP-029 (refund/reversal execution) |
 | OQ-004 free vs paid boundary (**Closed 2026-12-10**) | STEP-022 |
 | OQ-005 marketplaces/formats; OQ-006 rule sourcing | STEP-004 (schema), before any real Rule Pack |
 | OQ-008 concierge gate | before STEP-025 (recommended) |

@@ -257,18 +257,29 @@ export async function requestCaseDeletionUseCase(
     readonly correlationId: string;
   },
 ): Promise<DeleteCaseResponseDto> {
-  // STEP-024 will add payment-aware ERR-LIFE-001 (in-flight CAPTURE_REQUESTED)
-  // and ERR-LIFE-002 (active entitlement without acknowledgePaidLoss=true) guards here.
-  void input.acknowledgePaidLoss;
-
   const result = await deps.caseRepo.requestCaseDeletion({
     userId: input.userId,
     caseId: input.caseId,
+    acknowledgePaidLoss: input.acknowledgePaidLoss,
     correlationId: input.correlationId,
   });
 
-  if (!result.requested) {
+  if (result.status === 'not_found') {
     throw new ApiProblemError('ERR-RES-001', 'Resource not found');
+  }
+
+  if (result.status === 'payment_in_flight') {
+    throw new ApiProblemError(
+      'ERR-LIFE-001',
+      'Deletion refused while payment capture is in flight',
+    );
+  }
+
+  if (result.status === 'paid_loss_unacknowledged') {
+    throw new ApiProblemError(
+      'ERR-LIFE-002',
+      'Deletion would revoke paid access; resend with acknowledgePaidLoss=true',
+    );
   }
 
   return { status: 'deletion_requested' };

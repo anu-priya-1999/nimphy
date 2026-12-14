@@ -357,9 +357,14 @@ describe('Database Integration — Cases, Revisions, Evidence, Idempotency, Purg
     const del1 = await repo.requestCaseDeletion({
       userId: userAId,
       caseId: created.id,
+      acknowledgePaidLoss: false,
       correlationId: 'corr-del-1',
     });
-    expect(del1.requested).toBe(true);
+    expect(del1).toEqual({
+      status: 'deletion_requested',
+      revokedEntitlementCount: 0,
+      expiredOrderCount: 0,
+    });
 
     // Invisible everywhere after phase 1
     expect(
@@ -372,9 +377,10 @@ describe('Database Integration — Cases, Revisions, Evidence, Idempotency, Purg
       await repo.requestCaseDeletion({
         userId: userAId,
         caseId: created.id,
+        acknowledgePaidLoss: false,
         correlationId: 'corr-del-2',
       }),
-    ).toEqual({ requested: false });
+    ).toEqual({ status: 'not_found' });
 
     // nimphy_app cannot purge directly
     await expect(purgePendingBusinessCase(appPool, created.id)).rejects.toThrow();

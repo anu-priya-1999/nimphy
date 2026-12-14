@@ -26,6 +26,7 @@ import type {
   ListCasesInput,
   ListCasesResult,
   RequestCaseDeletionInput,
+  RequestCaseDeletionResult,
   SaveRevisionInput,
   UpdateCaseInput,
 } from './types';
@@ -287,8 +288,9 @@ export class PgCaseRepository implements CaseRepository {
     });
   }
 
-  async requestCaseDeletion(input: RequestCaseDeletionInput): Promise<{ requested: boolean }> {
+  async requestCaseDeletion(input: RequestCaseDeletionInput): Promise<RequestCaseDeletionResult> {
     return this.runInTransaction(async (client: SqlQueryClient) => {
+      // Global lock order (doc 06 §7): business_cases -> orders -> entitlements
       const existingRes = await client.query<{ id: string }>(
         `SELECT id
          FROM business_cases
@@ -298,8 +300,54 @@ export class PgCaseRepository implements CaseRepository {
       );
 
       if (!existingRes.rows[0]) {
-        return { requested: false };
+        return { status: 'not_found' };
       }
+
+      const ordersRes = await client.query<{ id: string; status: string }>(
+        `SELECT id, status
+         FROM orders
+         WHERE case_id = $1
+         ORDER BY id
+         FOR UPDATE`,
+        [input.caseId],
+      );
+
+      if (ordersRes.rows.some((row) => row.status === 'CAPTURE_REQUESTED')) {
+        return { status: 'payment_in_flight' };
+      }
+
+      const activeEntitlementsRes = await client.query<{ id: string }>(
+        `SELECT id
+         FROM entitlements
+         WHERE case_id = $1 AND user_id = $2 AND status = 'active'
+         ORDER BY id
+         FOR UPDATE`,
+        [input.caseId, input.userId],
+      );
+
+      if (activeEntitlementsRes.rows.length > 0 && !input.acknowledgePaidLoss) {
+        return { status: 'paid_loss_unacknowledged' };
+      }
+
+      const revokedRes = await client.query<{ id: string }>(
+        `UPDATE entitlements
+         SET status = 'revoked',
+             revoke_reason = 'case_deleted',
+             revoked_at = now()
+         WHERE case_id = $1 AND user_id = $2 AND status = 'active'
+         RETURNING id`,
+        [input.caseId, input.userId],
+      );
+
+      const expiredRes = await client.query<{ id: string }>(
+        `UPDATE orders
+         SET status = 'EXPIRED',
+             updated_at = now()
+         WHERE case_id = $1
+           AND status IN ('CREATED', 'APPROVAL_PENDING', 'APPROVED')
+         RETURNING id`,
+        [input.caseId],
+      );
 
       await client.query(
         `UPDATE business_cases
@@ -320,7 +368,11 @@ export class PgCaseRepository implements CaseRepository {
         details: { case_id: input.caseId, phase: 'phase_1' },
       });
 
-      return { requested: true };
+      return {
+        status: 'deletion_requested',
+        revokedEntitlementCount: revokedRes.rows.length,
+        expiredOrderCount: expiredRes.rows.length,
+      };
     });
   }
 

@@ -25,7 +25,7 @@ Status vocabulary: **Accepted** (owner approved), **Proposed** (recommended, awa
 | 015 | Migration tool | Accepted |
 | 016 | ADR file layout; reconciliation with any pre-existing repository decisions | OPEN |
 | 017 | AI provider and model | OPEN |
-| 018 | Entitlement scope and refund policy | OPEN |
+| 018 | Entitlement scope and refund policy | Accepted |
 | 019 | Webhook inbox: persist verified events, process in a separate atomic transaction, explicit status/lease/retry/terminal states | Proposed |
 | 020 | Canonical PayPal capture: one authenticated owner-only endpoint (EP-023), one `settleCapture`, three server-side evidence sources | Proposed |
 | 021 | Data lifecycle: two-phase deletion, tombstoned user, purge, minimised retained payment records | Proposed |
@@ -202,8 +202,24 @@ Status: OPEN — requires explicit decision. (a) Keep ADRs in this file; (b) spl
 ## ADR-017 AI provider and model — OPEN
 Status: OPEN — production provider selection explicitly deferred (owner direction, 2026-12-10). Do not select or integrate a production AI provider yet; select later via the evaluation set (quality, grounding pass-rate, cost, latency, data-retention terms). Until a provider is evaluated and explicitly approved, `FakeLlmAdapter` remains restricted to development and automated tests, and production AI generation must remain disabled.
 
-## ADR-018 Entitlement scope and refund policy — OPEN
-Status: OPEN — requires explicit decision (OQ-007). Options: per case; per revision; per case with N regenerations; revoke vs flag on refund. (Note: OQ-003 dossier cardinality/lifecycle was closed 2026-12-10: use an immutable, versioned dossier snapshot associated with a specific calculation run; regeneration creates a distinct version and never overwrites an existing dossier artifact.)
+## ADR-018 Entitlement scope and refund policy — Accepted
+
+- **Context:** Dossier generation produces immutable, versioned snapshots associated with a specific calculation run (OQ-003 Closed 2026-12-10). Payment settlement, refunds, reversals, and case deletion all interact with `entitlements`, `orders`, and `business_cases` (doc 06 §4, §8; doc 08 §4, §6–7).
+- **Problem:** Define the entitlement scope for `dossier_export`, the effect of verified refunds and payment reversals on active entitlements, the interaction with case deletion, and the invariant governing entitlement grant authority.
+- **Options considered:**
+  - Entitlement scope: per case (chosen); per revision; per case with N regenerations.
+  - Refund/reversal behaviour: revoke active entitlement (chosen); flag without revoking.
+- **Decision:**
+  1. **Entitlement scope — Per case:** Approve `dossier_export` entitlement scoped to the user's business case. A single successful purchase covers eligible dossier exports associated with that case across its calculation runs, revisions, and regenerated dossier versions. This is not a per-revision or per-dossier purchase, and does not introduce subscriptions or recurring billing.
+  2. **Refund policy:** Upon a verified refund, revoke the associated active entitlement with `revoke_reason = 'refund'`.
+  3. **Reversal policy:** Upon a verified payment reversal, revoke the associated active entitlement with `revoke_reason = 'reversal'`.
+  4. **Case deletion:** Require explicit `acknowledgePaidLoss = true` before deleting a case with an active entitlement (`409 ERR-LIFE-002` otherwise). In phase 1, atomically revoke the entitlement with `revoke_reason = 'case_deleted'` and expire eligible unpaid open orders. Case deletion does not initiate or imply a payment refund. An order in `CAPTURE_REQUESTED` must continue to block deletion with `409 ERR-LIFE-001`.
+  5. **Grant authority invariant:** Entitlements are granted only after validated payment completion through the canonical `settleCapture` transaction, never from browser redirects or client-supplied data.
+- **Rationale:** Matches the one-time purchase model (doc 02 §6), avoids penalizing users for iterating on assumptions or regenerating dossiers for the same case, and keeps entitlement state unambiguous under refunds, reversals, and two-phase deletion.
+- **Consequences:** Exporting endpoints must check `status = 'active'` for `(user_id, case_id)` on every download; case deletion must enforce `ERR-LIFE-001` and `ERR-LIFE-002` before phase-1 revocation; already-downloaded files cannot be recalled.
+- **Security and operational implications:** `settleCapture` is the sole grant path and runs under the `case → order → payment_event` lock order; `entitlements` enforces `CHECK (status = 'revoked' OR case_id IS NOT NULL)` so no active entitlement can outlive a purged case.
+- **Status:** Accepted — owner approved 2026-12-13 (OQ-007 Closed; STEP-024 authorization).
+- **Revisit when:** Legal/tax review (OQ-011, RISK-025) requires different refund/dispute handling, or validated market evidence justifies a new ADR amending MVP pricing scope.
 
 ---
 
@@ -239,7 +255,7 @@ Status: OPEN — requires explicit decision (OQ-007). Options: per case; per rev
 - **Options considered:** hard delete with `CASCADE` (destroys payment records or is blocked); soft delete only (keeps personal content indefinitely); anonymise orders and drop the user row (needs nullable owner keys and loses a stable key for reconciliation); **two-phase deletion with a tombstoned user row, content purge and `RESTRICT`/`SET NULL` financial links (chosen)**.
 - **Decision:** phase 1 (one transaction, immediate): hide the case or account (`pending_deletion`, 404 everywhere), revoke active entitlements, expire unpaid open orders; refused with `ERR-LIFE-001` while a payment is in flight and with `ERR-LIFE-002` unless loss of paid access is acknowledged. Phase 2 (resumable purge): delete stored files, then content rows by cascade, redact payer data in `payment_events.raw_body` for final events, delete the identity at the identity provider, remove the user row only if the user has no orders, otherwise tombstone it (no PII, `CHECK`-enforced). `orders.case_id` and `entitlements.case_id` become null; `orders.user_id` and `entitlements.user_id` are `RESTRICT` against the retained tombstone; `ai_invocations` are content-free and anonymised; `audit_log` has no foreign keys and holds ids and codes only. Backups: deleted data persists until backups expire; a deletion ledger (ids only) outside the primary database is replayed on every restore. Answers to the eleven required questions: doc 06 §8.2; ER diagram: doc 06 §2; state machines: doc 06 §8.3.
 - **Rationale:** erases what users own while preserving the minimum needed for disputes, reconciliation and audit; schema constraints rather than application discipline prevent orphaned or active-but-caseless entitlements; the purge is idempotent and observable.
-- **Consequences:** a tombstone row remains for users with orders; deleting a paid case revokes access without refund (policy OPEN, OQ-007); no undo or cooling-off (OQ-012); retention periods remain OPEN, so the safe default is to keep only the minimised records and run no age-based deletion; the privacy notice must disclose backup persistence (legal text OPEN).
+- **Consequences:** a tombstone row remains for users with orders; deleting a paid case revokes access without refund (ADR-018 Accepted / OQ-007 Closed 2026-12-13); no undo or cooling-off (OQ-012); retention periods remain OPEN, so the safe default is to keep only the minimised records and run no age-based deletion; the privacy notice must disclose backup persistence (legal text OPEN).
 - **Security and operational implications:** no deletion code runs in the webhook path; the purge role is the only role allowed to delete immutable content tables; pending-deletion age and failed purge attempts alert; no legal compliance is claimed; whether pseudonymous ids count as personal data is a legal question (RISK-036).
 - **Status:** Proposed. **Revisit when:** legal review sets retention periods, the identity provider is chosen (ADR-011), dossier storage is decided (ADR-013), or row-level security is adopted (ADR-014).
 

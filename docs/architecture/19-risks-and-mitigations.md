@@ -53,7 +53,7 @@ Related: [01](01-executive-summary.md), [11](11-security-and-privacy-architectur
 | RISK-023 | IDOR / data exposure | M | Critical | High | Ownership predicates, authz matrix tests, optional RLS | ENG |
 | RISK-024 | Secrets leaked | L | Critical | High | Secret manager, scanning, rotation | ENG |
 | RISK-025 | Legal/compliance uncertainty: terms, privacy law, tax/VAT, refund obligations, retention periods for orders, payment events, entitlements and audit rows, marketplace-rule usage rights; **no legal assessment exists** | H | H | High | Obtain legal/tax advice before real-money launch (OQ-009, OQ-011); no compliance claims in product copy; no age-based deletion of retained records until decided | PO |
-| RISK-026 | Refund/chargeback handling undefined | M | M | Medium | Decide OQ-007; state machine supports refund/reversal | PO |
+| RISK-026 | Refund/chargeback handling undefined | M | M | Medium | ADR-018 Accepted / OQ-007 Closed (2026-12-13): revoke on refund/reversal; state machine supports refund/reversal | PO |
 | RISK-027 | KDP-sourced data ingested without legal review | L | H | Medium | Excluded from MVP; ADR needed to add | PO |
 
 ## Operational
