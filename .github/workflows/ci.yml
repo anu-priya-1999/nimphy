@@ -101,11 +101,19 @@ jobs:
         run: pnpm exec vitest run tests/differential packages/calc-engine/src/scenarios/determinism.test.ts
 
   database-integration:
-    name: PostgreSQL 16 Database Integration
+    name: PostgreSQL ${{ matrix.pg-version }} Database Integration (${{ matrix.lane }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg-version: '18.6'
+            lane: primary
+          - pg-version: '16.16'
+            lane: compatibility
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.pg-version }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: dev
@@ -162,12 +170,12 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_ENV, `${lines.join("\n")}\n`);
           '
 
-      - name: Bootstrap PostgreSQL 16 cluster and database
+      - name: Bootstrap PostgreSQL ${{ matrix.pg-version }} cluster and database
         env:
           DBA_DATABASE_URL: postgresql://postgres:dev@localhost:5432/nimphy_test
         run: pnpm db:bootstrap
 
-      - name: Run database migrations on empty PostgreSQL 16 database
+      - name: Run database migrations on empty PostgreSQL ${{ matrix.pg-version }} database
         run: |
           : "${NIMPHY_MIGRATOR_PASSWORD:?Missing generated migrator password}"
           MIGRATION_DATABASE_URL="postgresql://nimphy_migrator_login:${NIMPHY_MIGRATOR_PASSWORD}@localhost:5432/nimphy_test" pnpm db:migrate

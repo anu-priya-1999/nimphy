@@ -198,12 +198,14 @@ describe('STEP-024 — Payments Schema (Migration 007), Claim/Lease, Lock Order 
     expect(retainedEnt.rows[0]).toEqual({ case_id: null, status: 'revoked' });
 
     // ON DELETE RESTRICT prevents removing app_users while orders/entitlements exist
+    // (PostgreSQL 16 reports SQLSTATE 23503 and PostgreSQL 18 reports 23001 for RESTRICT)
     await pool.query(
       `UPDATE app_users SET status = 'pending_deletion', deletion_requested_at = now() WHERE id = $1`,
       [userId],
     );
     await expect(pool.query(`SELECT nimphy_purge_app_user($1)`, [userId])).rejects.toMatchObject({
-      code: '23001',
+      code: expect.stringMatching(/^(23001|23503)$/),
+      constraint: 'orders_user_id_fkey',
     });
   });
 

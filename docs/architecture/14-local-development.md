@@ -11,7 +11,7 @@ Related: [13](13-deployment-and-infrastructure.md), [12](12-testing-and-ai-evalu
 | Git | version control |
 | Node.js `24.18.0` (Active LTS; pinned in `.nvmrc` and root `package.json` `engines`) | runtime (verified in STEP-001) |
 | pnpm `10.34.5` (via Corepack; pinned in root `packageManager`) | package manager (verified in STEP-001) |
-| PostgreSQL 16-class (local install or container) | verified in STEP-010 (PostgreSQL 16 in CI, PostgreSQL 16/18 supported locally) |
+| PostgreSQL `18.6` (local install or container; `16.16` also supported) | `18.6` is the primary local development/test version; CI verifies `18.6` (primary) and `16.16` (backward-compatibility) |
 | Docker (optional) | simplest local Postgres container |
 | PayPal developer sandbox account | for checkout testing (planned for STEP-024 `[UNVERIFIED]`) |
 | AI provider key (optional) | otherwise fake provider (planned for STEP-019 `[UNVERIFIED]`) |
@@ -76,7 +76,8 @@ cp .env.example .env.local    # on Windows PowerShell: Copy-Item .env.example .e
 
 ### Option A: Docker container (recommended for containerized workflows)
 ```bash
-docker run --name nimphy-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:16
+docker run --name nimphy-pg -e POSTGRES_PASSWORD=dev -p 5432:5432 -d postgres:18.6
+# (or postgres:16.16 for backward-compatibility testing)
 # Provide DBA_DATABASE_URL and 4 distinct >= 12-char passwords for the service login principals:
 # export DBA_DATABASE_URL="postgresql://postgres:<admin-password>@localhost:5432/nimphy_dev"
 # export NIMPHY_MIGRATOR_PASSWORD="<distinct-secret>"
@@ -94,7 +95,7 @@ pnpm test:db
 
 ### Option B: Local PostgreSQL instance (native install or service)
 ```bash
-# Ensure PostgreSQL 16 or 18 is running locally.
+# Ensure PostgreSQL 18.6 (primary) or 16.16 (backward-compatibility) is running locally.
 # When DATABASE_URL is omitted during local development/tests, `pnpm test:db`
 # automatically spins up an ephemeral test database cluster on port 5433 using local pg_ctl/initdb
 # and automatically bootstraps roles and schema ownership.
@@ -108,6 +109,7 @@ Database setup, migration runner, and integration test suite were verified in ST
 - **Separate development and E2E databases:** Because PostgreSQL roles are cluster-wide while schema ownership and `CONNECT, CREATE ON DATABASE` grants are database-specific, you can provision separate databases (e.g., `nimphy_dev` and `nimphy_e2e`) on the same cluster by running `pnpm db:bootstrap` against each database's `DBA_DATABASE_URL`, followed by `pnpm db:migrate` against each database's `MIGRATION_DATABASE_URL`. Ordinary `pnpm dev` continues to use `DATABASE_URL` pointing to `nimphy_dev` (`nimphy_app_login`). For `pnpm test:e2e`, `playwright.config.ts` (via `tests/e2e/playwright-env.ts`) requires `E2E_DATABASE_URL` pointing specifically to `nimphy_e2e` (`nimphy_app_login`), rejects missing `E2E_DATABASE_URL` or URLs targeting `nimphy_dev` (preventing silent fallback to `.env.local`'s `DATABASE_URL`), and injects `E2E_DATABASE_URL` as `DATABASE_URL` into its managed `@nimphy/web` `webServer` on port `3100` (`reuseExistingServer: false`). `E2E_BASE_URL` only identifies an external HTTP application URL (disabling the managed `webServer`) and does not inject `E2E_DATABASE_URL` into that external server, so the external server's database configuration must independently target `nimphy_e2e`. On Windows PowerShell, set `$env:E2E_DATABASE_URL = "postgresql://nimphy_app_login:<app-secret>@localhost:5432/nimphy_e2e"` before running `pnpm test:e2e`.
 - **Persistent Nimphy development database:** Not yet provisioned (no persistent local development database has been manually provisioned).
 - **PostgreSQL integration-test database (`pnpm test:db`):** Managed by `scripts/run-db-tests.mjs` and `tests/db/test-helper.ts` (`vitest.db.config.ts`, sequential execution). When `DATABASE_URL` is unset, `run-db-tests.mjs` initializes and starts an ephemeral temporary PostgreSQL cluster on port `5433` in `os.tmpdir()` using local `initdb`/`pg_ctl`, then stops and deletes it afterward. When `DATABASE_URL` is set, it connects to that externally provisioned PostgreSQL instance. In both modes, `createIsolatedTestDb` creates an isolated temporary database (`nimphy_test_<prefix>_<timestamp>_<hex>`), bootstraps roles and ownership, runs migrations/tests, and drops the temporary database on teardown.
+- **PostgreSQL version policy (local, CI, and production):** PostgreSQL `18.6` is the primary local development and test version (`scripts/run-db-tests.mjs` prefers PostgreSQL 18 when installed locally). CI (`.github/workflows/ci.yml`) verifies both `postgres:18.6` (primary) and `postgres:16.16` (backward-compatibility) using identical bootstrap, migration, and test steps to catch cross-version SQL/diagnostic differences (e.g., `ON DELETE RESTRICT` SQLSTATE `23001` vs `23503`). The production PostgreSQL version remains undecided until the hosting/deployment decision (`ADR-010`) is made.
 - **Future fresh Nimphy database:** Must follow the documented bootstrap and migration sequence (`pnpm db:bootstrap` followed by `pnpm db:migrate`).
 - **Historical backfill preconditions:** Apply only when an existing populated database contains relevant records; never assume an existing database has zero rows without inspecting it, and do not run preflight queries against a nonexistent persistent database.
 
