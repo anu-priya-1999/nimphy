@@ -251,6 +251,16 @@ describe('Database Connection Identity Separation', () => {
       expect(dbJobIndex).toBeGreaterThan(-1);
       const dbJob = ciYaml.slice(dbJobIndex);
 
+      expect(dbJob).toMatch(
+        /matrix:\s+include:\s+-\s*pg-version:\s*'18\.6'\s+lane:\s*primary[\s\S]*?services:/,
+      );
+      expect(dbJob).toMatch(
+        /matrix:\s+include:[\s\S]*?-\s*pg-version:\s*'16\.16'\s+lane:\s*compatibility[\s\S]*?services:/,
+      );
+      expect(dbJob).toMatch(
+        /services:\s+postgres:\s+image:\s*postgres:\$\{\{\s*matrix\.pg-version\s*\}\}/,
+      );
+
       expect(dbJob).toContain('NIMPHY_MIGRATOR_PASSWORD');
       expect(dbJob).toContain('NIMPHY_APP_PASSWORD');
       expect(dbJob).toContain('NIMPHY_PURGE_PASSWORD');
@@ -260,10 +270,10 @@ describe('Database Connection Identity Separation', () => {
       expect(dbJob).toContain('GITHUB_ENV');
 
       expect(dbJob).toMatch(
-        /Bootstrap PostgreSQL 16 cluster and database[\s\S]*?DBA_DATABASE_URL:\s*postgresql:\/\/postgres:dev@localhost:5432\/nimphy_test[\s\S]*?run:\s*pnpm db:bootstrap/,
+        /Bootstrap PostgreSQL \$\{\{\s*matrix\.pg-version\s*\}\} cluster and database[\s\S]*?DBA_DATABASE_URL:\s*postgresql:\/\/postgres:dev@localhost:5432\/nimphy_test[\s\S]*?run:\s*pnpm db:bootstrap/,
       );
       expect(dbJob).toMatch(
-        /Run database migrations on empty PostgreSQL 16 database\s+run:\s*\|\s+: "\$\{NIMPHY_MIGRATOR_PASSWORD:\?[^"}]*\}"\s+MIGRATION_DATABASE_URL="postgresql:\/\/nimphy_migrator_login:\$\{NIMPHY_MIGRATOR_PASSWORD\}@localhost:5432\/nimphy_test" pnpm db:migrate/,
+        /Run database migrations on empty PostgreSQL \$\{\{\s*matrix\.pg-version\s*\}\} database\s+run:\s*\|\s+: "\$\{NIMPHY_MIGRATOR_PASSWORD:\?[^"}]*\}"\s+MIGRATION_DATABASE_URL="postgresql:\/\/nimphy_migrator_login:\$\{NIMPHY_MIGRATOR_PASSWORD\}@localhost:5432\/nimphy_test" pnpm db:migrate/,
       );
       expect(dbJob).not.toContain('${{ env.NIMPHY_MIGRATOR_PASSWORD }}');
       expect(dbJob).toMatch(
