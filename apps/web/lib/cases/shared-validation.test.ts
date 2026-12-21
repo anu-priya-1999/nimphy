@@ -251,4 +251,137 @@ describe('Client/Server Validation Parity', () => {
       'fixedCosts[0]',
     ]);
   });
+
+  it('validates v2 payloads, rejects unsupported versions/unknown fields/mismatches, and tracks v2 evidence fields', () => {
+    const validV2 = {
+      inputsSchemaVersion: 2,
+      inputs: {
+        marketplace: 'Amazon KDP US',
+        format: 'paperback',
+        pageCount: 320,
+        listPrice: {
+          value: { amountMinor: 1499, currency: 'USD' },
+          provenance: 'user_input',
+          evidenceRefs: ['ev-1'],
+        },
+        platformCostOverride: {
+          value: { amountMinor: 450, currency: 'USD' },
+          provenance: 'estimate',
+        },
+        additionalUnitCosts: [
+          {
+            label: 'Fulfillment fee',
+            value: { amountMinor: 120, currency: 'USD' },
+            provenance: 'official_fact',
+            evidenceRefs: ['ev-2'],
+          },
+          {
+            label: 'Packaging',
+            value: { amountMinor: 0, currency: 'USD' },
+            provenance: 'assumption',
+          },
+        ],
+        fixedCosts: [
+          {
+            label: 'Editing',
+            value: { amountMinor: 90000, currency: 'USD' },
+            provenance: 'official_fact',
+          },
+        ],
+        scenarios: {
+          low: { units: 100, listPriceMinor: 1299, costVariancePercent: '10' },
+          base: { units: 400, listPriceMinor: 1499, costVariancePercent: '0' },
+          high: { units: 1200, listPriceMinor: 1799, costVariancePercent: '-10' },
+        },
+      },
+    };
+
+    const okRes = validateSaveRevisionBodyResult(validV2);
+    expect(okRes.ok).toBe(true);
+    if (okRes.ok) {
+      expect(okRes.value.inputsSchemaVersion).toBe(2);
+      expect(computeMissingEvidenceFields(okRes.value.inputs, [])).toEqual([
+        'platformCostOverride',
+        'additionalUnitCosts[1]',
+        'fixedCosts[0]',
+      ]);
+      expect(getEvidenceTargetFields(okRes.value.inputs).map((f) => f.fieldPath)).toEqual([
+        'listPrice',
+        'platformCostOverride',
+        'additionalUnitCosts[0]',
+        'additionalUnitCosts[1]',
+        'fixedCosts[0]',
+      ]);
+    }
+
+    // Unsupported version
+    const badVersion = validateSaveRevisionBodyResult({ ...validV2, inputsSchemaVersion: 3 });
+    expect(badVersion.ok).toBe(false);
+
+    // Rejects v1 field in v2 and v2 field in v1
+    const v1FieldInV2 = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: 2,
+      inputs: { ...validV2.inputs, unitProductionCost: validV2.inputs.platformCostOverride },
+    });
+    expect(v1FieldInV2.ok).toBe(false);
+
+    const v2FieldInV1 = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: 1,
+      inputs: { ...validPayload().inputs, additionalUnitCosts: [] },
+    });
+    expect(v2FieldInV1.ok).toBe(false);
+
+    // Negative amount, invalid label, currency mismatch, > 100 rows
+    const badAmount = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: 2,
+      inputs: {
+        ...validV2.inputs,
+        platformCostOverride: { value: { amountMinor: -1, currency: 'USD' }, provenance: 'estimate' },
+      },
+    });
+    expect(badAmount.ok).toBe(false);
+
+    const badCurrency = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: 2,
+      inputs: {
+        ...validV2.inputs,
+        additionalUnitCosts: [
+          {
+            label: 'Fee',
+            value: { amountMinor: 100, currency: 'EUR' },
+            provenance: 'estimate',
+          },
+        ],
+      },
+    });
+    expect(badCurrency.ok).toBe(false);
+
+    const badLabel = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: 2,
+      inputs: {
+        ...validV2.inputs,
+        additionalUnitCosts: [
+          {
+            label: '   ',
+            value: { amountMinor: 100, currency: 'USD' },
+            provenance: 'estimate',
+          },
+        ],
+      },
+    });
+    expect(badLabel.ok).toBe(false);
+
+    const tooManyRows = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: 2,
+      inputs: {
+        ...validV2.inputs,
+        additionalUnitCosts: Array.from({ length: 101 }, (_, i) => ({
+          label: `Cost ${i}`,
+          value: { amountMinor: 10, currency: 'USD' },
+          provenance: 'estimate',
+        })),
+      },
+    });
+    expect(tooManyRows.ok).toBe(false);
+  });
 });

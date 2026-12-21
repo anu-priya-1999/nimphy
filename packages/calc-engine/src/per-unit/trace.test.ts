@@ -66,7 +66,7 @@ describe('Calculation Trace Completeness & Determinism', () => {
     const trace = result.trace;
 
     // Engine version
-    expect(trace.engineVersion).toBe('0.1.0');
+    expect(trace.engineVersion).toBe('0.2.0');
 
     // Rule Pack references
     expect(trace.rulePackRef).toEqual({
@@ -104,6 +104,13 @@ describe('Calculation Trace Completeness & Determinism', () => {
       exactCostDecimalString: '30',
       totalCostMinor: 30,
       roundedCostMinor: 30,
+      rulePackPlatformCostNumerator: '30',
+      rulePackPlatformCostDenominator: '1',
+      rulePackPlatformCostDecimalString: '30',
+      effectivePlatformCostSource: 'rule_pack',
+      effectivePlatformCostDecimalString: '30',
+      additionalUnitCosts: [],
+      additionalUnitCostsTotalMinor: 0,
     });
 
     // Exact rational intermediate calculations
@@ -177,6 +184,13 @@ describe('Calculation Trace Completeness & Determinism', () => {
       exactCostDecimalString: '7.5',
       totalCostMinor: 8,
       roundedCostMinor: 8,
+      rulePackPlatformCostNumerator: '15',
+      rulePackPlatformCostDenominator: '2',
+      rulePackPlatformCostDecimalString: '7.5',
+      effectivePlatformCostSource: 'rule_pack',
+      effectivePlatformCostDecimalString: '7.5',
+      additionalUnitCosts: [],
+      additionalUnitCostsTotalMinor: 0,
     });
 
     expect(trace.rounding.operations).toHaveLength(2);

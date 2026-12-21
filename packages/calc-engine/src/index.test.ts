@@ -39,9 +39,9 @@ import {
 describe('@nimphy/calc-engine Barrel Export & Public API', () => {
   it('exports module identity constants', () => {
     expect(CalcEngine.CALC_ENGINE_MODULE_NAME).toBe('calc-engine');
-    expect(CalcEngine.CALC_ENGINE_MODULE_VERSION).toBe('0.1.0');
+    expect(CalcEngine.CALC_ENGINE_MODULE_VERSION).toBe('0.2.0');
     expect(CALC_ENGINE_MODULE_NAME).toBe('calc-engine');
-    expect(CALC_ENGINE_MODULE_VERSION).toBe('0.1.0');
+    expect(CALC_ENGINE_MODULE_VERSION).toBe('0.2.0');
   });
 
   it('exports calculation functions and math classes', () => {

@@ -1181,3 +1181,31 @@ nimphy/
    - `STEP-063`–`STEP-067`: Production-readiness, compliance, disaster recovery, operational runbooks, and final go-live release gates.
 4. **Unresolved Owner & Provider Decisions:**
    - Final monthly/annual pricing, `Free` calculation quota, `Creator` vs `Publisher` boundaries, AI usage limits, trials, discounts, renewal/grace/cancellation/refund policies (`OQ-015`–`OQ-017`), India PSP selection & PayPal Subscriptions eligibility (`OQ-018`), production AI provider (`ADR-017`), and legal/tax/retention decisions (`OQ-009`, `OQ-011`, `RISK-027`) remain **OPEN**.
+
+---
+
+## 34. Version 2 Financial Cost Model & Engine `0.2.0` (2026-12-19)
+
+1. **Four-Way Cost Separation (Preventing Double Counting):**
+   - **Rule Pack-Calculated Platform Cost:** Deterministic printing or digital delivery cost derived from the active Rule Pack (`printCost` or `deliveryCost`).
+   - **Platform Cost Override (`platformCostOverride`, optional):** User-provided per-unit platform cost that **replaces** the Rule Pack-calculated platform cost when supplied; it is never added on top of the Rule Pack cost.
+   - **Additional Per-Unit Expenses (`additionalUnitCosts[]`):** Additive variable per-unit expenses (e.g., fulfillment fee, packaging, payment processing fee). Excluded from scenario `costVariancePercent`.
+   - **Fixed Expenses (`fixedCosts[]`):** One-time upfront expenses (e.g., editing, cover design) used exclusively in break-even analysis, never included in per-unit variable cost.
+2. **Versioned Input Schema (`inputsSchemaVersion: 1 | 2`):**
+   - `ValidatedCaseInputsV1Dto` (`inputsSchemaVersion: 1`) retains legacy `unitProductionCost` untouched for historical revisions.
+   - `ValidatedCaseInputsV2Dto` (`inputsSchemaVersion: 2`) introduces `platformCostOverride?` and `additionalUnitCosts: readonly ValidatedAdditionalUnitCostDto[]`.
+   - `validateSaveRevisionBodyResult` dispatches strictly by `inputsSchemaVersion`, rejects unsupported versions, and preserves strict unknown-key validation (e.g., `unitProductionCost` is rejected in v2; v2 fields are rejected in v1).
+   - No database migration was required because `case_revisions.inputs` (`jsonb`) and `case_revisions.inputs_schema_version` (`int`) already store versioned payloads without schema-version constraints.
+3. **v1 → v2 Compatibility Adapter & Immutability:**
+   - **Calculation-time (`resolveCalculationCostInputs`):** Accepts the validated `ValidatedSaveRevisionInput` discriminated union and dispatches strictly on `validatedRevision.inputsSchemaVersion` (no JSON-field-presence fallback): v1 maps legacy `unitProductionCost` → `platformCostOverrideMinor` with `additionalUnitCosts: []`; v2 consumes `platformCostOverride` and `additionalUnitCosts` directly.
+   - **Persisted Revision Runtime Validation (`validatePersistedRevisionInputs`):** Both `runCalculationUseCase` and `getCalculationRunUseCase` validate persisted `case_revisions.inputs` (PostgreSQL `jsonb`) against the stored `case_revisions.inputs_schema_version` using `validateSaveRevisionBodyResult()` immediately after loading the revision and before any nested property access, list-price equality check, evidence computation, idempotency lookup, Rule Pack selection, or engine calculation. Because TypeScript type assertions are erased at compile time and cannot verify database JSONB, invalid persisted data (unsupported versions, v1/v2 field mismatches, malformed structures, invalid money/currency/scenarios) fails closed with sanitized `500 ERR-SYS-001` (preserving `correlationId` and leaking no raw DB values).
+   - **Edit-time (`createInitialCaseInputsState`):** Maps v1 `unitProductionCost` → `platformCostOverride` (preserving `value`, `provenance`, and `evidenceRefs`) without mutating the historical v1 revision. Subsequent saves create a new `inputsSchemaVersion: 2` revision.
+   - **Evidence UI (`CaseEvidenceView` & `case-evidence-view.tsx`):** Preserves the revision's actual `inputsSchemaVersion` from `getRevisionUseCase`, keeping `unitProductionCost` targets for v1 and `platformCostOverride` / `additionalUnitCosts[i]` targets for v2. Form rows use stable `clientId` keys so removing an expense row never transfers its `evidenceRefs` to a neighboring row.
+4. **Calculation Semantics & Engine Versioning (`@nimphy/calc-engine` `0.2.0`):**
+   - `CALC_ENGINE_MODULE_VERSION` and `@nimphy/calc-engine/package.json` bumped from `0.1.0` to `0.2.0`. Historical `0.1.0` `calculation_runs` remain immutable and readable.
+   - Effective platform cost = `platformCostOverride` if provided, else Rule Pack platform cost.
+   - Varied platform cost = `effectivePlatformCost * (100 + costVariancePercent) / 100`.
+   - Total variable cost per unit = `variedPlatformCost + sum(additionalUnitCosts)`.
+   - Unit contribution = `grossRoyaltyPerUnit - totalVariableCostPerUnit`.
+   - Traces in `per-unit`, `scenarios`, and `break-even` record Rule Pack platform cost, effective cost source (`rule_pack` vs `override`), effective and varied platform costs, additional per-unit expense breakdown, and total variable cost.
+5. **Learning Note:** Detailed formulas, design decisions, and double-counting examples are documented in `learning/notes/v2-financial-cost-model.md`.

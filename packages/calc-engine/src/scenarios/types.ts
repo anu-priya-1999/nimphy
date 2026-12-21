@@ -7,7 +7,12 @@ import type {
   ScenarioTotals,
 } from '@nimphy/domain';
 import type { Rational, RoundingMode, RoundingPoint } from '../math/rational';
-import type { CalculationTraceStep, PerUnitEconomics, RoundingOperation } from '../per-unit/types';
+import type {
+  CalcAdditionalUnitCostItem,
+  CalculationTraceStep,
+  PerUnitEconomics,
+  RoundingOperation,
+} from '../per-unit/types';
 
 /**
  * Parameters for an individual scenario within a triad calculation.
@@ -33,6 +38,8 @@ export interface SingleScenarioInput extends ScenarioParameters {
   readonly format: BookFormat | string;
   readonly pages?: number;
   readonly fileSizeMb?: string;
+  readonly platformCostOverrideMinor?: number;
+  readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
 }
 
 /**
@@ -48,6 +55,8 @@ export interface CaseScenariosInput {
   readonly format: BookFormat | string;
   readonly pages?: number;
   readonly fileSizeMb?: string;
+  readonly platformCostOverrideMinor?: number;
+  readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
 }
 
 /**
@@ -102,6 +111,8 @@ export interface ScenarioCalculationTrace {
     readonly format: BookFormat;
     readonly pages?: number;
     readonly fileSizeMb?: string;
+    readonly platformCostOverrideMinor?: number;
+    readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
   };
   readonly perUnitSummary: {
     readonly listPriceMinor: number;
@@ -124,6 +135,12 @@ export interface ScenarioCalculationTrace {
     readonly perUnitGrossRoyaltyMinor: number | null;
     readonly perUnitApplicableCostMinor: number | null;
     readonly perUnitNetContributionMinor: number | null;
+    readonly rulePackPlatformCostDecimalString?: string;
+    readonly effectivePlatformCostSource?: 'rule_pack' | 'override';
+    readonly effectivePlatformCostDecimalString?: string;
+    readonly variedPlatformCostDecimalString?: string;
+    readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
+    readonly additionalUnitCostsTotalMinor?: number;
   };
   readonly aggregation: {
     readonly quantity: number;

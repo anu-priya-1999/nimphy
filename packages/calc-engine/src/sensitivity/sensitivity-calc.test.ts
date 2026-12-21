@@ -871,7 +871,7 @@ describe('calculateSensitivity — Unit, Boundary, and Contract Tests', () => {
       };
       const result = calculateSensitivity(input, ebookPack);
 
-      expect(result.trace.engineVersion).toBe('0.1.0');
+      expect(result.trace.engineVersion).toBe('0.2.0');
       expect(result.trace.rulePackRef.packKey).toBe('TEST_EBOOK_STANDARD');
       expect(result.trace.rulePackRef.version).toBe('1.0.0');
       expect(result.trace.rulePackRef.contentHash).toBe(ebookPack.contentHash);

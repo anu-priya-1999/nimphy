@@ -55,6 +55,7 @@ export default async function CaseEvidencePage({ params }: CaseEvidencePageProps
       initialRevision = {
         revisionId: revision.revisionId,
         revisionNo: revision.revisionNo,
+        inputsSchemaVersion: revision.inputsSchemaVersion,
         inputsHash: revision.inputsHash,
         createdAt: revision.createdAt,
         inputs: revision.inputs,

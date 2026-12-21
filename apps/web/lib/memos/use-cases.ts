@@ -253,6 +253,18 @@ function extractProvenanceMap(inputs: Record<string, unknown>): Record<string, P
   if (unitProdCost && isProvenance(unitProdCost.provenance)) {
     map.unitProductionCost = unitProdCost.provenance;
   }
+  const platformCostOverride = inputs.platformCostOverride as { provenance?: unknown } | undefined;
+  if (platformCostOverride && isProvenance(platformCostOverride.provenance)) {
+    map.platformCostOverride = platformCostOverride.provenance;
+  }
+  if (Array.isArray(inputs.additionalUnitCosts)) {
+    inputs.additionalUnitCosts.forEach((entry, idx) => {
+      const item = entry as { provenance?: unknown } | undefined;
+      if (item && isProvenance(item.provenance)) {
+        map[`additionalUnitCosts[${idx}]`] = item.provenance;
+      }
+    });
+  }
   if (Array.isArray(inputs.fixedCosts)) {
     inputs.fixedCosts.forEach((entry, idx) => {
       const item = entry as { provenance?: unknown } | undefined;

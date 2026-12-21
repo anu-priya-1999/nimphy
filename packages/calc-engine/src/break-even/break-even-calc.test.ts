@@ -627,7 +627,7 @@ describe('calculateBreakEven — Unit and Boundary Tests', () => {
       expect(Object.isFrozen(result.trace.steps)).toBe(true);
 
       // Verify trace fields
-      expect(result.trace.engineVersion).toBe('0.1.0');
+      expect(result.trace.engineVersion).toBe('0.2.0');
       expect(result.trace.rulePackRef.packKey).toBe('TEST_EBOOK_STANDARD');
       expect(result.trace.input.fixedCostMinor).toBe(100000);
       expect(result.trace.input.listPriceMinor).toBe(999);

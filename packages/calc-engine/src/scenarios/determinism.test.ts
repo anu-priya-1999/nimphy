@@ -44,8 +44,8 @@ describe('Scenario Calculation Determinism & Audit Replay Suite', () => {
     expect(traceHighJson).not.toMatch(/timestamp|createdAt|generatedAt|random/i);
 
     // Verify engine version is pinned
-    expect(run1.engineVersion).toBe('0.1.0');
-    expect(run1.scenarios.low.trace.engineVersion).toBe('0.1.0');
+    expect(run1.engineVersion).toBe('0.2.0');
+    expect(run1.scenarios.low.trace.engineVersion).toBe('0.2.0');
   });
 
   it('proves scenario independence: modifying one scenario input has zero effect on other scenarios', () => {

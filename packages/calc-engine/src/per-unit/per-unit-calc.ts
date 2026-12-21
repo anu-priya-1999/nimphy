@@ -16,6 +16,7 @@ import {
 } from '../errors/calc-error';
 import { Rational } from '../math/rational';
 import type {
+  CalcAdditionalUnitCostItem,
   CalcRulePack,
   CalculationTrace,
   CalculationTraceStep,
@@ -25,7 +26,7 @@ import type {
   RoundingOperation,
 } from './types';
 
-export const CALC_ENGINE_MODULE_VERSION = '0.1.0';
+export const CALC_ENGINE_MODULE_VERSION = '0.2.0';
 
 /**
  * Validates calculation input and Rule Pack compatibility.
@@ -37,6 +38,9 @@ function validateInputs(
   currency: CurrencyCode;
   format: BookFormat;
   listPriceMinor: number;
+  platformCostOverrideMinor?: number;
+  additionalUnitCosts: readonly CalcAdditionalUnitCostItem[];
+  additionalUnitCostsTotalMinor: number;
 } {
   if (!input || typeof input !== 'object') {
     throw new CalcInputValidationError('INVALID_INPUT', 'Calculation input must be an object');
@@ -211,10 +215,73 @@ function validateInputs(
     }
   }
 
+  // 5. Optional platform cost override and additional per-unit costs (v2 cost model)
+  if (input.platformCostOverrideMinor !== undefined) {
+    if (
+      typeof input.platformCostOverrideMinor !== 'number' ||
+      !Number.isFinite(input.platformCostOverrideMinor) ||
+      !Number.isSafeInteger(input.platformCostOverrideMinor) ||
+      input.platformCostOverrideMinor < 0
+    ) {
+      throw new CalcInputValidationError(
+        'INVALID_INTEGER',
+        `platformCostOverrideMinor must be a non-negative safe integer, received: ${String(input.platformCostOverrideMinor)}`,
+      );
+    }
+  }
+
+  const normalizedAdditionalUnitCosts: CalcAdditionalUnitCostItem[] = [];
+  let additionalUnitCostsTotalBig = 0n;
+  if (input.additionalUnitCosts !== undefined) {
+    if (!Array.isArray(input.additionalUnitCosts)) {
+      throw new CalcInputValidationError(
+        'INVALID_INPUT',
+        'additionalUnitCosts must be an array',
+      );
+    }
+    for (let i = 0; i < input.additionalUnitCosts.length; i++) {
+      const item = input.additionalUnitCosts[i];
+      if (!item || typeof item !== 'object') {
+        throw new CalcInputValidationError(
+          'INVALID_INPUT',
+          `additionalUnitCosts[${i}] must be an object`,
+        );
+      }
+      if (typeof item.label !== 'string' || item.label.trim().length === 0 || item.label.length > 100) {
+        throw new CalcInputValidationError(
+          'INVALID_INPUT',
+          `additionalUnitCosts[${i}].label must be a non-empty string (<= 100 chars)`,
+        );
+      }
+      if (
+        typeof item.amountMinor !== 'number' ||
+        !Number.isFinite(item.amountMinor) ||
+        !Number.isSafeInteger(item.amountMinor) ||
+        item.amountMinor < 0
+      ) {
+        throw new CalcInputValidationError(
+          'INVALID_INTEGER',
+          `additionalUnitCosts[${i}].amountMinor must be a non-negative safe integer`,
+        );
+      }
+      additionalUnitCostsTotalBig += BigInt(item.amountMinor);
+      if (additionalUnitCostsTotalBig > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new CalcOverflowError('Sum of additionalUnitCosts exceeded safe integer bounds');
+      }
+      normalizedAdditionalUnitCosts.push({
+        label: item.label.trim(),
+        amountMinor: item.amountMinor,
+      });
+    }
+  }
+
   return {
     currency: validatedCurrency,
     format: validatedFormat,
     listPriceMinor: input.listPriceMinor,
+    platformCostOverrideMinor: input.platformCostOverrideMinor,
+    additionalUnitCosts: normalizedAdditionalUnitCosts,
+    additionalUnitCostsTotalMinor: Number(additionalUnitCostsTotalBig),
   };
 }
 
@@ -232,7 +299,14 @@ export function calculatePerUnitEconomics(
   input: PerUnitCalcInput,
   rulePack: CalcRulePack,
 ): PerUnitEconomics {
-  const { currency, format, listPriceMinor } = validateInputs(input, rulePack);
+  const {
+    currency,
+    format,
+    listPriceMinor,
+    platformCostOverrideMinor,
+    additionalUnitCosts,
+    additionalUnitCostsTotalMinor,
+  } = validateInputs(input, rulePack);
 
   const steps: CalculationTraceStep[] = [
     {
@@ -280,9 +354,9 @@ export function calculatePerUnitEconomics(
     exactDecimalString: exactGrossRoyalty.toDecimalString(),
   });
 
-  // 3. Cost Calculation (Print or Delivery)
+  // 3. Cost Calculation (Rule Pack Platform Cost, Override, and Additional Unit Costs)
   let costBreakdown: CostBreakdown;
-  let exactApplicableCost: Rational;
+  let exactRulePackPlatformCost: Rational;
 
   if (format === 'ebook') {
     const deliveryPolicy = rulePack.content.deliveryCost;
@@ -295,21 +369,21 @@ export function calculatePerUnitEconomics(
         exactCostDecimalString: '0',
         roundedCostMinor: 0,
       };
-      exactApplicableCost = Rational.zero();
+      exactRulePackPlatformCost = Rational.zero();
     } else {
       const fileSizeStr = input.fileSizeMb!.trim();
       const costPerMb = deliveryPolicy.costPerMbMinor;
       const fileSizeRational = Rational.fromDecimal(fileSizeStr);
       const costPerMbRational = Rational.from(costPerMb);
-      exactApplicableCost = fileSizeRational.multiply(costPerMbRational);
+      exactRulePackPlatformCost = fileSizeRational.multiply(costPerMbRational);
 
       costBreakdown = {
         kind: 'delivery',
         fileSizeMb: fileSizeStr,
         costPerMbMinor: costPerMb,
-        exactCostNumerator: exactApplicableCost.numerator.toString(),
-        exactCostDenominator: exactApplicableCost.denominator.toString(),
-        exactCostDecimalString: exactApplicableCost.toDecimalString(),
+        exactCostNumerator: exactRulePackPlatformCost.numerator.toString(),
+        exactCostDenominator: exactRulePackPlatformCost.denominator.toString(),
+        exactCostDecimalString: exactRulePackPlatformCost.toDecimalString(),
         totalCostMinor: null,
         roundedCostMinor: null,
       };
@@ -336,7 +410,7 @@ export function calculatePerUnitEconomics(
       );
     }
 
-    exactApplicableCost = Rational.from(totalCostMinor);
+    exactRulePackPlatformCost = Rational.from(totalCostMinor);
 
     costBreakdown = {
       kind: 'print',
@@ -347,12 +421,36 @@ export function calculatePerUnitEconomics(
       excessPages,
       perPageCostMinor,
       totalCostMinor,
-      exactCostNumerator: exactApplicableCost.numerator.toString(),
-      exactCostDenominator: exactApplicableCost.denominator.toString(),
-      exactCostDecimalString: exactApplicableCost.toDecimalString(),
+      exactCostNumerator: exactRulePackPlatformCost.numerator.toString(),
+      exactCostDenominator: exactRulePackPlatformCost.denominator.toString(),
+      exactCostDecimalString: exactRulePackPlatformCost.toDecimalString(),
       roundedCostMinor: totalCostMinor,
     };
   }
+
+  const effectivePlatformCostSource: 'rule_pack' | 'override' =
+    platformCostOverrideMinor !== undefined ? 'override' : 'rule_pack';
+  const exactEffectivePlatformCost =
+    platformCostOverrideMinor !== undefined
+      ? Rational.from(platformCostOverrideMinor)
+      : exactRulePackPlatformCost;
+  const exactAdditionalUnitCostsTotal = Rational.from(additionalUnitCostsTotalMinor);
+  const exactApplicableCost = exactEffectivePlatformCost.add(exactAdditionalUnitCostsTotal);
+
+  costBreakdown = {
+    ...costBreakdown,
+    exactCostNumerator: exactApplicableCost.numerator.toString(),
+    exactCostDenominator: exactApplicableCost.denominator.toString(),
+    exactCostDecimalString: exactApplicableCost.toDecimalString(),
+    rulePackPlatformCostNumerator: exactRulePackPlatformCost.numerator.toString(),
+    rulePackPlatformCostDenominator: exactRulePackPlatformCost.denominator.toString(),
+    rulePackPlatformCostDecimalString: exactRulePackPlatformCost.toDecimalString(),
+    effectivePlatformCostSource,
+    ...(platformCostOverrideMinor !== undefined ? { platformCostOverrideMinor } : {}),
+    effectivePlatformCostDecimalString: exactEffectivePlatformCost.toDecimalString(),
+    additionalUnitCosts: Object.freeze(additionalUnitCosts.map((c) => Object.freeze({ ...c }))),
+    additionalUnitCostsTotalMinor,
+  };
 
   // 4. Net Per-Unit Contribution (Exact Rational)
   const exactNetContribution = exactGrossRoyalty.subtract(exactApplicableCost);
@@ -533,6 +631,14 @@ export function calculatePerUnitEconomics(
       format,
       pages: input.pages,
       fileSizeMb: input.fileSizeMb,
+      ...(platformCostOverrideMinor !== undefined ? { platformCostOverrideMinor } : {}),
+      ...(additionalUnitCosts.length > 0
+        ? {
+            additionalUnitCosts: Object.freeze(
+              additionalUnitCosts.map((c) => Object.freeze({ ...c })),
+            ),
+          }
+        : {}),
     }),
     selectedTier: Object.freeze({
       name: matchedTier.name,
@@ -587,6 +693,11 @@ export function calculatePerUnitEconomics(
     exactGrossRoyalty,
     exactApplicableCost,
     exactNetContribution,
+    effectivePlatformCostSource,
+    exactRulePackPlatformCost,
+    exactEffectivePlatformCost,
+    additionalUnitCosts: Object.freeze(additionalUnitCosts.map((c) => Object.freeze({ ...c }))),
+    additionalUnitCostsTotalMinor,
     costBreakdown: Object.freeze({ ...costBreakdown }),
     rounding: Object.freeze({
       mode: roundingPolicy.mode,

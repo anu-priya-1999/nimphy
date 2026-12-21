@@ -135,12 +135,41 @@ export function computeRevisionWarnings(
     });
   }
 
-  if (inputs.unitProductionCost && !hasEvidenceRefs(inputs.unitProductionCost)) {
+  if (
+    'unitProductionCost' in inputs &&
+    inputs.unitProductionCost &&
+    !hasEvidenceRefs(inputs.unitProductionCost)
+  ) {
     warnings.push({
       code: 'WARN-MISSING-EVIDENCE',
       fieldPath: 'unitProductionCost',
       message: 'No evidence attached.',
     });
+  }
+
+  if (
+    'platformCostOverride' in inputs &&
+    inputs.platformCostOverride &&
+    !hasEvidenceRefs(inputs.platformCostOverride)
+  ) {
+    warnings.push({
+      code: 'WARN-MISSING-EVIDENCE',
+      fieldPath: 'platformCostOverride',
+      message: 'No evidence attached.',
+    });
+  }
+
+  if ('additionalUnitCosts' in inputs) {
+    for (let i = 0; i < inputs.additionalUnitCosts.length; i++) {
+      const cost = inputs.additionalUnitCosts[i];
+      if (cost && !hasEvidenceRefs(cost)) {
+        warnings.push({
+          code: 'WARN-MISSING-EVIDENCE',
+          fieldPath: `additionalUnitCosts[${i}]`,
+          message: 'No evidence attached.',
+        });
+      }
+    }
   }
 
   for (let i = 0; i < inputs.fixedCosts.length; i++) {
@@ -290,7 +319,7 @@ export async function saveRevisionUseCase(
   input: {
     readonly userId: UserId;
     readonly caseId: CaseId;
-    readonly inputsSchemaVersion: 1;
+    readonly inputsSchemaVersion: 1 | 2;
     readonly inputs: ValidatedCaseInputsDto;
     readonly correlationId: string;
   },

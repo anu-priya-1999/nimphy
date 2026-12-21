@@ -5,6 +5,7 @@ import {
   calculateSensitivity,
   calculateTriadScenarios,
   type BreakEvenResult,
+  type CalcAdditionalUnitCostItem,
   type SensitivityDriverConfig,
   type SensitivityResult,
   type TriadScenariosResult,
@@ -40,8 +41,12 @@ import {
   type RulePack,
 } from '@nimphy/rules';
 import { ApiProblemError } from '../api/errors';
-import { computeMissingEvidenceFields } from '../cases/shared-validation';
-import type { ValidatedCaseInputsDto } from '../cases/validation';
+import {
+  computeMissingEvidenceFields,
+  validateSaveRevisionBodyResult,
+  type ValidatedCaseInputsDto,
+  type ValidatedSaveRevisionInput,
+} from '../cases/shared-validation';
 import type { ValidatedRunCalculationInput } from './validation';
 
 export interface CalculationUseCaseDeps {
@@ -224,8 +229,68 @@ function buildNormalizedResults(
   };
 }
 
+/**
+ * Validates persisted revision JSONB inputs against their stored `inputsSchemaVersion`
+ * at the application boundary before any calculation or evidence inspection consumes them.
+ * Invalid persisted data is treated as an internal data-integrity failure (`ERR-SYS-001`).
+ */
+function validatePersistedRevisionInputs(revision: {
+  readonly inputsSchemaVersion: number;
+  readonly inputs: unknown;
+}): ValidatedSaveRevisionInput {
+  const result = validateSaveRevisionBodyResult({
+    inputsSchemaVersion: revision.inputsSchemaVersion,
+    inputs: revision.inputs,
+  });
+  if (!result.ok) {
+    throw new ApiProblemError(
+      'ERR-SYS-001',
+      'Persisted revision inputs failed schema validation',
+    );
+  }
+  return result.value;
+}
+
+/**
+ * Adapts validated versioned case revision inputs (v1 or v2) to the v0.2.0 calculation engine cost model.
+ * Relies strictly on the validated `inputsSchemaVersion` discriminant (no JSON-field-presence fallback):
+ * - v1: legacy `unitProductionCost` maps to `platformCostOverrideMinor`; `additionalUnitCosts` defaults to [].
+ * - v2: `platformCostOverride` and `additionalUnitCosts` are consumed directly.
+ */
+export function resolveCalculationCostInputs(
+  validatedRevision: ValidatedSaveRevisionInput,
+): {
+  readonly platformCostOverrideMinor?: number;
+  readonly additionalUnitCosts: readonly CalcAdditionalUnitCostItem[];
+} {
+  if (validatedRevision.inputsSchemaVersion === 2) {
+    const v2 = validatedRevision.inputs;
+    return {
+      ...(v2.platformCostOverride !== undefined
+        ? { platformCostOverrideMinor: v2.platformCostOverride.value.amountMinor }
+        : {}),
+      additionalUnitCosts: v2.additionalUnitCosts.map((item) => ({
+        label: item.label,
+        amountMinor: item.value.amountMinor,
+      })),
+    };
+  }
+
+  if (validatedRevision.inputsSchemaVersion === 1) {
+    const v1 = validatedRevision.inputs;
+    return {
+      ...(v1.unitProductionCost !== undefined
+        ? { platformCostOverrideMinor: v1.unitProductionCost.value.amountMinor }
+        : {}),
+      additionalUnitCosts: [],
+    };
+  }
+
+  throw new ApiProblemError('ERR-SYS-001', 'Unsupported revision schema version');
+}
+
 function executeEngineCalculation(params: {
-  readonly inputs: ValidatedCaseInputsDto;
+  readonly validatedRevision: ValidatedSaveRevisionInput;
   readonly rulePack: RulePack;
   readonly normalizedDrivers: readonly SensitivityDriverConfig[];
 }): {
@@ -236,11 +301,14 @@ function executeEngineCalculation(params: {
   };
   readonly persistedTrace: Record<string, unknown>;
 } {
-  const { inputs, rulePack, normalizedDrivers } = params;
+  const { validatedRevision, rulePack, normalizedDrivers } = params;
+  const inputs = validatedRevision.inputs;
   const currency = inputs.listPrice.value.currency;
 
   try {
     const fixedCost = computeFixedCostTotal(inputs);
+    const { platformCostOverrideMinor, additionalUnitCosts } =
+      resolveCalculationCostInputs(validatedRevision);
 
     const triad = calculateTriadScenarios(
       {
@@ -253,6 +321,8 @@ function executeEngineCalculation(params: {
         format: inputs.format,
         pages: inputs.pageCount,
         fileSizeMb: inputs.fileSizeMb,
+        platformCostOverrideMinor,
+        additionalUnitCosts,
       },
       rulePack,
     );
@@ -266,6 +336,8 @@ function executeEngineCalculation(params: {
         pages: inputs.pageCount,
         fileSizeMb: inputs.fileSizeMb,
         costVariancePercent: inputs.scenarios.base.costVariancePercent,
+        platformCostOverrideMinor,
+        additionalUnitCosts,
       },
       rulePack,
     );
@@ -281,6 +353,8 @@ function executeEngineCalculation(params: {
           pages: inputs.pageCount,
           fileSizeMb: inputs.fileSizeMb,
           scenarioName: 'base',
+          platformCostOverrideMinor,
+          additionalUnitCosts,
         },
         drivers: normalizedDrivers,
       },
@@ -395,9 +469,12 @@ export async function runCalculationUseCase(
   }
 
   const { revision, evidenceItems } = revisionResult;
-  const inputs = revision.inputs as unknown as ValidatedCaseInputsDto;
 
-  // 2. Calculation-time listPrice equality invariant
+  // 2. Runtime-validate persisted revision JSONB against its stored inputsSchemaVersion
+  const validatedRevision = validatePersistedRevisionInputs(revision);
+  const inputs = validatedRevision.inputs;
+
+  // 3. Calculation-time listPrice equality invariant
   if (inputs.listPrice.value.amountMinor !== inputs.scenarios.base.listPriceMinor) {
     throw new ApiProblemError('ERR-VAL-001', 'Validation failed', {
       errors: [
@@ -416,7 +493,7 @@ export async function runCalculationUseCase(
   const engineVersion = CALC_ENGINE_MODULE_VERSION;
   const { requestParamsHash, normalizedSensitivityDrivers } = input.validated;
 
-  // 3. Fast-path natural idempotency read before selecting a Rule Pack (ADR-024)
+  // 4. Fast-path natural idempotency read before selecting a Rule Pack (ADR-024)
   const existingRun = await deps.calcRepo.findRunByRequestIdentity({
     revisionId: revision.id,
     engineVersion,
@@ -431,7 +508,7 @@ export async function runCalculationUseCase(
     });
   }
 
-  // 4. Resolve candidate Rule Pack (pinned if already selected, otherwise selectRulePack)
+  // 5. Resolve candidate Rule Pack (pinned if already selected, otherwise selectRulePack)
   const pinnedPackId = await deps.calcRepo.getPinnedRulePackId(revision.id);
   let activeRulePack: RulePack;
 
@@ -466,10 +543,10 @@ export async function runCalculationUseCase(
     }
   }
 
-  // 5. Compute outside transaction; retry if selection race is lost (ADR-024)
+  // 6. Compute outside transaction; retry if selection race is lost (ADR-024)
   for (let attempt = 0; attempt < 3; attempt++) {
     const { normalizedResults, persistedTrace } = executeEngineCalculation({
-      inputs,
+      validatedRevision,
       rulePack: activeRulePack,
       normalizedDrivers: normalizedSensitivityDrivers,
     });
@@ -478,7 +555,7 @@ export async function runCalculationUseCase(
       resultsHashSchemaVersion: 1,
       revisionId: revision.id,
       inputsHash: revision.inputsHash,
-      inputsSchemaVersion: revision.inputsSchemaVersion,
+      inputsSchemaVersion: validatedRevision.inputsSchemaVersion,
       asOf,
       requestParamsHash,
       sensitivityDrivers: normalizedSensitivityDrivers,
@@ -614,8 +691,8 @@ export async function getCalculationRunUseCase(
       revisionId: record.run.revisionId,
     });
     if (revRow) {
-      const inputs = revRow.revision.inputs as unknown as ValidatedCaseInputsDto;
-      missingEvidence = computeMissingEvidenceFields(inputs, revRow.evidenceItems);
+      const validatedRevision = validatePersistedRevisionInputs(revRow.revision);
+      missingEvidence = computeMissingEvidenceFields(validatedRevision.inputs, revRow.evidenceItems);
     }
   }
 

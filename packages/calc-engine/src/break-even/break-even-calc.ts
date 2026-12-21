@@ -183,6 +183,8 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
       format,
       pages: input.pages,
       fileSizeMb: input.fileSizeMb,
+      platformCostOverrideMinor: input.platformCostOverrideMinor,
+      additionalUnitCosts: input.additionalUnitCosts,
     },
     rulePack,
   );
@@ -191,9 +193,12 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
   const steps: BreakEvenTraceStep[] = [...perUnit.trace.steps];
 
   // 2. Compute Cost Variance Multiplier: M = (100 + costVariancePercent) / 100
+  // Apply cost variance ONLY to effective platform cost; additional unit costs are additive and unvaried.
   const hundred = Rational.from(100);
   const varianceMultiplier = hundred.add(costVarianceRational).divide(hundred);
-  const exactApplicableCostVaried = perUnit.exactApplicableCost.multiply(varianceMultiplier);
+  const exactVariedPlatformCost = perUnit.exactEffectivePlatformCost.multiply(varianceMultiplier);
+  const exactAdditionalUnitCostsTotal = Rational.from(perUnit.additionalUnitCostsTotalMinor);
+  const exactApplicableCostVaried = exactVariedPlatformCost.add(exactAdditionalUnitCostsTotal);
 
   if (!costVarianceRational.isZero()) {
     steps.push(
@@ -202,11 +207,11 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
         costVariancePercent: costVarianceString,
         varianceMultiplierNumerator: varianceMultiplier.numerator.toString(),
         varianceMultiplierDenominator: varianceMultiplier.denominator.toString(),
-        baseCostNumerator: perUnit.exactApplicableCost.numerator.toString(),
-        baseCostDenominator: perUnit.exactApplicableCost.denominator.toString(),
-        variedCostNumerator: exactApplicableCostVaried.numerator.toString(),
-        variedCostDenominator: exactApplicableCostVaried.denominator.toString(),
-        variedCostDecimalString: exactApplicableCostVaried.toDecimalString(),
+        baseCostNumerator: perUnit.exactEffectivePlatformCost.numerator.toString(),
+        baseCostDenominator: perUnit.exactEffectivePlatformCost.denominator.toString(),
+        variedCostNumerator: exactVariedPlatformCost.numerator.toString(),
+        variedCostDenominator: exactVariedPlatformCost.denominator.toString(),
+        variedCostDecimalString: exactVariedPlatformCost.toDecimalString(),
       }),
     );
   }
@@ -216,23 +221,25 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
   let exactUnitContribution: Rational;
 
   if (roundingPolicy.point === 'per_unit') {
-    // Under per_unit: uses already-rounded per-unit royalty and varied unit cost
+    // Under per_unit: uses already-rounded per-unit royalty and varied platform cost + unvaried additional unit costs
     const unitRoyaltyMinor = perUnit.grossRoyalty!.amountMinor;
     let unitCostMinor: number;
 
     if (costVarianceRational.isZero()) {
       unitCostMinor = perUnit.applicableCost!.amountMinor;
     } else {
-      const roundedUnitCostBig = exactApplicableCostVaried.round(roundingPolicy.mode);
+      const roundedVariedPlatformBig = exactVariedPlatformCost.round(roundingPolicy.mode);
+      const unitCostBig =
+        roundedVariedPlatformBig + BigInt(perUnit.additionalUnitCostsTotalMinor);
       if (
-        roundedUnitCostBig > BigInt(Number.MAX_SAFE_INTEGER) ||
-        roundedUnitCostBig < BigInt(Number.MIN_SAFE_INTEGER)
+        unitCostBig > BigInt(Number.MAX_SAFE_INTEGER) ||
+        unitCostBig < BigInt(Number.MIN_SAFE_INTEGER)
       ) {
         throw new CalcOverflowError(
-          `Varied unit cost calculation overflowed safe integer bounds: ${roundedUnitCostBig}`,
+          `Varied unit cost calculation overflowed safe integer bounds: ${unitCostBig}`,
         );
       }
-      unitCostMinor = Number(roundedUnitCostBig);
+      unitCostMinor = Number(unitCostBig);
     }
 
     const netContribBig = BigInt(unitRoyaltyMinor) - BigInt(unitCostMinor);
@@ -296,6 +303,16 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
       }),
     );
 
+    const costSummary = Object.freeze({
+      rulePackPlatformCostDecimalString: perUnit.exactRulePackPlatformCost.toDecimalString(),
+      effectivePlatformCostSource: perUnit.effectivePlatformCostSource,
+      effectivePlatformCostDecimalString: perUnit.exactEffectivePlatformCost.toDecimalString(),
+      variedPlatformCostDecimalString: exactVariedPlatformCost.toDecimalString(),
+      additionalUnitCosts: perUnit.additionalUnitCosts,
+      additionalUnitCostsTotalMinor: perUnit.additionalUnitCostsTotalMinor,
+      totalVariableCostDecimalString: exactApplicableCostVaried.toDecimalString(),
+    });
+
     const trace: BreakEvenCalculationTrace = Object.freeze({
       engineVersion: CALC_ENGINE_MODULE_VERSION,
       rulePackRef: Object.freeze({
@@ -312,7 +329,14 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
         pages: input.pages,
         fileSizeMb: input.fileSizeMb,
         costVariancePercent: costVarianceString,
+        ...(input.platformCostOverrideMinor !== undefined
+          ? { platformCostOverrideMinor: input.platformCostOverrideMinor }
+          : {}),
+        ...(perUnit.additionalUnitCosts.length > 0
+          ? { additionalUnitCosts: perUnit.additionalUnitCosts }
+          : {}),
       }),
+      costSummary,
       unitContribution: Object.freeze({
         roundingPoint: roundingPolicy.point,
         roundingMode: roundingPolicy.mode,
@@ -454,6 +478,16 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
     );
   }
 
+  const costSummary = Object.freeze({
+    rulePackPlatformCostDecimalString: perUnit.exactRulePackPlatformCost.toDecimalString(),
+    effectivePlatformCostSource: perUnit.effectivePlatformCostSource,
+    effectivePlatformCostDecimalString: perUnit.exactEffectivePlatformCost.toDecimalString(),
+    variedPlatformCostDecimalString: exactVariedPlatformCost.toDecimalString(),
+    additionalUnitCosts: perUnit.additionalUnitCosts,
+    additionalUnitCostsTotalMinor: perUnit.additionalUnitCostsTotalMinor,
+    totalVariableCostDecimalString: exactApplicableCostVaried.toDecimalString(),
+  });
+
   const trace: BreakEvenCalculationTrace = Object.freeze({
     engineVersion: CALC_ENGINE_MODULE_VERSION,
     rulePackRef: Object.freeze({
@@ -470,7 +504,14 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
       pages: input.pages,
       fileSizeMb: input.fileSizeMb,
       costVariancePercent: costVarianceString,
+      ...(input.platformCostOverrideMinor !== undefined
+        ? { platformCostOverrideMinor: input.platformCostOverrideMinor }
+        : {}),
+      ...(perUnit.additionalUnitCosts.length > 0
+        ? { additionalUnitCosts: perUnit.additionalUnitCosts }
+        : {}),
     }),
+    costSummary,
     unitContribution: Object.freeze({
       roundingPoint: roundingPolicy.point,
       roundingMode: roundingPolicy.mode,

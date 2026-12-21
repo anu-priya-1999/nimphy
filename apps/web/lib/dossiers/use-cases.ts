@@ -186,6 +186,21 @@ function extractProvenanceEntries(
   if (unitProdCost && isProvenance(unitProdCost.provenance)) {
     entries.push({ field: 'unitProductionCost', provenance: unitProdCost.provenance });
   }
+  const platformCostOverride = inputs.platformCostOverride as { provenance?: unknown } | undefined;
+  if (platformCostOverride && isProvenance(platformCostOverride.provenance)) {
+    entries.push({ field: 'platformCostOverride', provenance: platformCostOverride.provenance });
+  }
+  if (Array.isArray(inputs.additionalUnitCosts)) {
+    inputs.additionalUnitCosts.forEach((entry, idx) => {
+      const item = entry as { provenance?: unknown } | undefined;
+      if (item && isProvenance(item.provenance)) {
+        entries.push({
+          field: `additionalUnitCosts[${idx}]`,
+          provenance: item.provenance as Provenance,
+        });
+      }
+    });
+  }
   if (Array.isArray(inputs.fixedCosts)) {
     inputs.fixedCosts.forEach((entry, idx) => {
       const item = entry as { provenance?: unknown } | undefined;

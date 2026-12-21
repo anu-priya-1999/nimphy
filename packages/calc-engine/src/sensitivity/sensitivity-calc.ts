@@ -215,6 +215,8 @@ export function calculateSensitivity(
     format: input.baseline.format,
     pages: input.baseline.pages,
     fileSizeMb: input.baseline.fileSizeMb,
+    platformCostOverrideMinor: input.baseline.platformCostOverrideMinor,
+    additionalUnitCosts: input.baseline.additionalUnitCosts,
   };
 
   // Evaluate baseline scenario

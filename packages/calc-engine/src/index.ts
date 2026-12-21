@@ -32,6 +32,7 @@ export { Rational, type RoundingMode, type RoundingPoint } from './math';
 // Per-Unit Financial Calculations
 export {
   calculatePerUnitEconomics,
+  type CalcAdditionalUnitCostItem,
   type CalcRulePack,
   type CalcRulePackContent,
   type CalcRoyaltyTier,

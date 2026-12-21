@@ -1,4 +1,5 @@
 import type { BookFormat, CurrencyCode, Money, ScenarioName } from '@nimphy/domain';
+import type { CalcAdditionalUnitCostItem } from '../per-unit/types';
 import type { ScenarioCalculationTrace, SingleScenarioResult } from '../scenarios/types';
 
 /**
@@ -72,6 +73,8 @@ export interface SensitivityBaselineInput {
   readonly pages?: number;
   readonly fileSizeMb?: string;
   readonly scenarioName?: ScenarioName;
+  readonly platformCostOverrideMinor?: number;
+  readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
 }
 
 /**

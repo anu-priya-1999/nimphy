@@ -229,6 +229,8 @@ export function calculateSingleScenario(
       format: input.format,
       pages: input.pages,
       fileSizeMb: input.fileSizeMb,
+      platformCostOverrideMinor: input.platformCostOverrideMinor,
+      additionalUnitCosts: input.additionalUnitCosts,
     },
     rulePack,
   );
@@ -240,9 +242,12 @@ export function calculateSingleScenario(
   const steps: ScenarioTraceStep[] = [...perUnit.trace.steps];
 
   // 2. Compute Cost Variance Multiplier: M = (100 + costVariancePercent) / 100
+  // Apply cost variance ONLY to effective platform cost; additional unit costs are additive and unvaried.
   const hundred = Rational.from(100);
   const varianceMultiplier = hundred.add(costVarianceRational).divide(hundred);
-  const exactApplicableCostVaried = perUnit.exactApplicableCost.multiply(varianceMultiplier);
+  const exactVariedPlatformCost = perUnit.exactEffectivePlatformCost.multiply(varianceMultiplier);
+  const exactAdditionalUnitCostsTotal = Rational.from(perUnit.additionalUnitCostsTotalMinor);
+  const exactApplicableCostVaried = exactVariedPlatformCost.add(exactAdditionalUnitCostsTotal);
 
   if (!costVarianceRational.isZero()) {
     steps.push(
@@ -251,11 +256,11 @@ export function calculateSingleScenario(
         costVariancePercent: costVarianceString,
         varianceMultiplierNumerator: varianceMultiplier.numerator.toString(),
         varianceMultiplierDenominator: varianceMultiplier.denominator.toString(),
-        baseCostNumerator: perUnit.exactApplicableCost.numerator.toString(),
-        baseCostDenominator: perUnit.exactApplicableCost.denominator.toString(),
-        variedCostNumerator: exactApplicableCostVaried.numerator.toString(),
-        variedCostDenominator: exactApplicableCostVaried.denominator.toString(),
-        variedCostDecimalString: exactApplicableCostVaried.toDecimalString(),
+        baseCostNumerator: perUnit.exactEffectivePlatformCost.numerator.toString(),
+        baseCostDenominator: perUnit.exactEffectivePlatformCost.denominator.toString(),
+        variedCostNumerator: exactVariedPlatformCost.numerator.toString(),
+        variedCostDenominator: exactVariedPlatformCost.denominator.toString(),
+        variedCostDecimalString: exactVariedPlatformCost.toDecimalString(),
       }),
     );
   }
@@ -381,17 +386,19 @@ export function calculateSingleScenario(
     if (costVarianceRational.isZero()) {
       unitCostMinor = perUnit.applicableCost!.amountMinor;
     } else {
-      // Under per_unit, varied unit cost is rounded per unit using the declared rounding mode
-      const roundedUnitCostBig = exactApplicableCostVaried.round(roundingPolicy.mode);
+      // Under per_unit, varied platform cost is rounded per unit, then unvaried additional unit costs are added
+      const roundedVariedPlatformBig = exactVariedPlatformCost.round(roundingPolicy.mode);
+      const unitCostBig =
+        roundedVariedPlatformBig + BigInt(perUnit.additionalUnitCostsTotalMinor);
       if (
-        roundedUnitCostBig > BigInt(Number.MAX_SAFE_INTEGER) ||
-        roundedUnitCostBig < BigInt(Number.MIN_SAFE_INTEGER)
+        unitCostBig > BigInt(Number.MAX_SAFE_INTEGER) ||
+        unitCostBig < BigInt(Number.MIN_SAFE_INTEGER)
       ) {
         throw new CalcOverflowError(
-          `Varied unit cost calculation overflowed safe integer bounds: ${roundedUnitCostBig}`,
+          `Varied unit cost calculation overflowed safe integer bounds: ${unitCostBig}`,
         );
       }
-      unitCostMinor = Number(roundedUnitCostBig);
+      unitCostMinor = Number(unitCostBig);
       const varianceCostOp: RoundingOperation = Object.freeze({
         target: 'production_cost',
         mode: roundingPolicy.mode,
@@ -478,6 +485,12 @@ export function calculateSingleScenario(
       format: perUnit.format,
       pages: input.pages,
       fileSizeMb: input.fileSizeMb,
+      ...(input.platformCostOverrideMinor !== undefined
+        ? { platformCostOverrideMinor: input.platformCostOverrideMinor }
+        : {}),
+      ...(perUnit.additionalUnitCosts.length > 0
+        ? { additionalUnitCosts: perUnit.additionalUnitCosts }
+        : {}),
     },
     perUnitSummary: {
       listPriceMinor,
@@ -500,6 +513,12 @@ export function calculateSingleScenario(
       perUnitGrossRoyaltyMinor: perUnit.grossRoyalty?.amountMinor ?? null,
       perUnitApplicableCostMinor: perUnit.applicableCost?.amountMinor ?? null,
       perUnitNetContributionMinor: perUnit.netContribution?.amountMinor ?? null,
+      rulePackPlatformCostDecimalString: perUnit.exactRulePackPlatformCost.toDecimalString(),
+      effectivePlatformCostSource: perUnit.effectivePlatformCostSource,
+      effectivePlatformCostDecimalString: perUnit.exactEffectivePlatformCost.toDecimalString(),
+      variedPlatformCostDecimalString: exactVariedPlatformCost.toDecimalString(),
+      additionalUnitCosts: perUnit.additionalUnitCosts,
+      additionalUnitCostsTotalMinor: perUnit.additionalUnitCostsTotalMinor,
     },
     aggregation: {
       quantity: units,
@@ -666,6 +685,8 @@ export function calculateTriadScenarios(
     format: input.format,
     pages: input.pages,
     fileSizeMb: input.fileSizeMb,
+    platformCostOverrideMinor: input.platformCostOverrideMinor,
+    additionalUnitCosts: input.additionalUnitCosts,
   };
 
   // Calculate each scenario independently

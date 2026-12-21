@@ -56,22 +56,41 @@ export interface ValidatedCaseConceptDto {
   readonly notes?: string;
 }
 
-export interface ValidatedCaseInputsDto {
+export interface ValidatedAdditionalUnitCostDto extends ValidatedProvenancedMoneyDto {
+  readonly label: string;
+}
+
+export interface ValidatedCaseInputsCommonDto {
   readonly marketplace: string;
   readonly format: BookFormat;
   readonly concept?: ValidatedCaseConceptDto;
   readonly pageCount?: number;
   readonly fileSizeMb?: string;
   readonly listPrice: ValidatedProvenancedMoneyDto;
-  readonly unitProductionCost?: ValidatedProvenancedMoneyDto;
   readonly fixedCosts: readonly ValidatedFixedCostItemDto[];
   readonly scenarios: Record<ScenarioName, ValidatedScenarioInputDto>;
 }
 
-export interface ValidatedSaveRevisionInput {
-  readonly inputsSchemaVersion: 1;
-  readonly inputs: ValidatedCaseInputsDto;
+export interface ValidatedCaseInputsV1Dto extends ValidatedCaseInputsCommonDto {
+  readonly unitProductionCost?: ValidatedProvenancedMoneyDto;
 }
+
+export interface ValidatedCaseInputsV2Dto extends ValidatedCaseInputsCommonDto {
+  readonly platformCostOverride?: ValidatedProvenancedMoneyDto;
+  readonly additionalUnitCosts: readonly ValidatedAdditionalUnitCostDto[];
+}
+
+export type ValidatedCaseInputsDto = ValidatedCaseInputsV1Dto | ValidatedCaseInputsV2Dto;
+
+export type ValidatedSaveRevisionInput =
+  | {
+      readonly inputsSchemaVersion: 1;
+      readonly inputs: ValidatedCaseInputsV1Dto;
+    }
+  | {
+      readonly inputsSchemaVersion: 2;
+      readonly inputs: ValidatedCaseInputsV2Dto;
+    };
 
 export const EVIDENCE_KINDS = ['quote', 'url', 'note', 'document_ref'] as const;
 export type EvidenceKindDto = (typeof EVIDENCE_KINDS)[number];
@@ -361,14 +380,96 @@ function validateScenarioInput(
   };
 }
 
+const V1_ALLOWED_INPUT_KEYS = new Set([
+  'marketplace',
+  'format',
+  'concept',
+  'pageCount',
+  'fileSizeMb',
+  'listPrice',
+  'unitProductionCost',
+  'fixedCosts',
+  'scenarios',
+]);
+
+const V2_ALLOWED_INPUT_KEYS = new Set([
+  'marketplace',
+  'format',
+  'concept',
+  'pageCount',
+  'fileSizeMb',
+  'listPrice',
+  'platformCostOverride',
+  'additionalUnitCosts',
+  'fixedCosts',
+  'scenarios',
+]);
+
+function validateLabeledCostArray(
+  rawList: unknown,
+  fieldName: string,
+  baseCurrency: CurrencyCode | null,
+  issues: FieldValidationIssue[],
+): ValidatedFixedCostItemDto[] {
+  const result: ValidatedFixedCostItemDto[] = [];
+  if (!Array.isArray(rawList)) {
+    pushIssue(issues, `inputs.${fieldName}`, `${fieldName} must be an array`);
+    return result;
+  }
+  if (rawList.length > 100) {
+    pushIssue(issues, `inputs.${fieldName}`, `${fieldName} cannot exceed 100 items`);
+    return result;
+  }
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
+    const itemPath = `inputs.${fieldName}[${i}]`;
+    if (!isPlainObject(item)) {
+      pushIssue(issues, itemPath, `${fieldName} item must be an object`);
+      continue;
+    }
+    checkUnknownKeys(
+      item,
+      new Set(['label', 'value', 'provenance', 'evidenceRefs']),
+      itemPath,
+      issues,
+    );
+    if (
+      typeof item.label !== 'string' ||
+      item.label.trim().length < 1 ||
+      item.label.length > 100
+    ) {
+      pushIssue(issues, `${itemPath}.label`, 'label must be between 1 and 100 characters');
+    }
+    const moneyPart = validateProvenancedMoney(
+      {
+        value: item.value,
+        provenance: item.provenance,
+        ...(item.evidenceRefs !== undefined ? { evidenceRefs: item.evidenceRefs } : {}),
+      },
+      itemPath,
+      true,
+      baseCurrency,
+      issues,
+    );
+    if (moneyPart && typeof item.label === 'string') {
+      result.push({
+        label: item.label.trim(),
+        ...moneyPart,
+      });
+    }
+  }
+  return result;
+}
+
 export function validateSaveRevisionBodyResult(
   body: Record<string, unknown>,
 ): ValidationResult<ValidatedSaveRevisionInput> {
   const issues: FieldValidationIssue[] = [];
   checkUnknownKeys(body, new Set(['inputsSchemaVersion', 'inputs']), '', issues);
 
-  if (body.inputsSchemaVersion !== 1) {
-    pushIssue(issues, 'inputsSchemaVersion', 'inputsSchemaVersion must be 1');
+  const schemaVersion = body.inputsSchemaVersion;
+  if (schemaVersion !== 1 && schemaVersion !== 2) {
+    pushIssue(issues, 'inputsSchemaVersion', 'inputsSchemaVersion must be 1 or 2');
   }
 
   if (!isPlainObject(body.inputs)) {
@@ -377,22 +478,8 @@ export function validateSaveRevisionBodyResult(
   }
 
   const rawInputs = body.inputs;
-  checkUnknownKeys(
-    rawInputs,
-    new Set([
-      'marketplace',
-      'format',
-      'concept',
-      'pageCount',
-      'fileSizeMb',
-      'listPrice',
-      'unitProductionCost',
-      'fixedCosts',
-      'scenarios',
-    ]),
-    'inputs',
-    issues,
-  );
+  const allowedKeys = schemaVersion === 2 ? V2_ALLOWED_INPUT_KEYS : V1_ALLOWED_INPUT_KEYS;
+  checkUnknownKeys(rawInputs, allowedKeys, 'inputs', issues);
 
   let marketplace = '';
   if (typeof rawInputs.marketplace !== 'string' || rawInputs.marketplace.trim().length === 0) {
@@ -488,65 +575,12 @@ export function validateSaveRevisionBodyResult(
   );
   const baseCurrency = listPrice?.value.currency ?? null;
 
-  let unitProductionCost: ValidatedProvenancedMoneyDto | undefined;
-  if (rawInputs.unitProductionCost !== undefined) {
-    const parsedCost = validateProvenancedMoney(
-      rawInputs.unitProductionCost,
-      'inputs.unitProductionCost',
-      true,
-      baseCurrency,
-      issues,
-    );
-    if (parsedCost) {
-      unitProductionCost = parsedCost;
-    }
-  }
-
-  const fixedCosts: ValidatedFixedCostItemDto[] = [];
-  if (!Array.isArray(rawInputs.fixedCosts)) {
-    pushIssue(issues, 'inputs.fixedCosts', 'fixedCosts must be an array');
-  } else if (rawInputs.fixedCosts.length > 100) {
-    pushIssue(issues, 'inputs.fixedCosts', 'fixedCosts cannot exceed 100 items');
-  } else {
-    for (let i = 0; i < rawInputs.fixedCosts.length; i++) {
-      const item = rawInputs.fixedCosts[i];
-      const itemPath = `inputs.fixedCosts[${i}]`;
-      if (!isPlainObject(item)) {
-        pushIssue(issues, itemPath, 'fixedCosts item must be an object');
-        continue;
-      }
-      checkUnknownKeys(
-        item,
-        new Set(['label', 'value', 'provenance', 'evidenceRefs']),
-        itemPath,
-        issues,
-      );
-      if (
-        typeof item.label !== 'string' ||
-        item.label.trim().length < 1 ||
-        item.label.length > 100
-      ) {
-        pushIssue(issues, `${itemPath}.label`, 'label must be between 1 and 100 characters');
-      }
-      const moneyPart = validateProvenancedMoney(
-        {
-          value: item.value,
-          provenance: item.provenance,
-          ...(item.evidenceRefs !== undefined ? { evidenceRefs: item.evidenceRefs } : {}),
-        },
-        itemPath,
-        true,
-        baseCurrency,
-        issues,
-      );
-      if (moneyPart && typeof item.label === 'string') {
-        fixedCosts.push({
-          label: item.label.trim(),
-          ...moneyPart,
-        });
-      }
-    }
-  }
+  const fixedCosts = validateLabeledCostArray(
+    rawInputs.fixedCosts,
+    'fixedCosts',
+    baseCurrency,
+    issues,
+  );
 
   let scenarios: Record<ScenarioName, ValidatedScenarioInputDto> | null = null;
   if (!isPlainObject(rawInputs.scenarios)) {
@@ -566,6 +600,70 @@ export function validateSaveRevisionBodyResult(
     }
   }
 
+  const commonBase = {
+    marketplace,
+    format: format as BookFormat,
+    ...(concept !== undefined ? { concept } : {}),
+    ...(rawInputs.pageCount !== undefined ? { pageCount: rawInputs.pageCount as number } : {}),
+    ...(rawInputs.fileSizeMb !== undefined ? { fileSizeMb: rawInputs.fileSizeMb as string } : {}),
+    listPrice: listPrice as ValidatedProvenancedMoneyDto,
+    fixedCosts,
+    scenarios: scenarios as Record<ScenarioName, ValidatedScenarioInputDto>,
+  };
+
+  if (schemaVersion === 2) {
+    let platformCostOverride: ValidatedProvenancedMoneyDto | undefined;
+    if (rawInputs.platformCostOverride !== undefined) {
+      const parsedOverride = validateProvenancedMoney(
+        rawInputs.platformCostOverride,
+        'inputs.platformCostOverride',
+        true,
+        baseCurrency,
+        issues,
+      );
+      if (parsedOverride) {
+        platformCostOverride = parsedOverride;
+      }
+    }
+
+    const additionalUnitCosts = validateLabeledCostArray(
+      rawInputs.additionalUnitCosts,
+      'additionalUnitCosts',
+      baseCurrency,
+      issues,
+    );
+
+    if (issues.length > 0) {
+      return { ok: false, issues };
+    }
+
+    return {
+      ok: true,
+      value: {
+        inputsSchemaVersion: 2,
+        inputs: {
+          ...commonBase,
+          ...(platformCostOverride !== undefined ? { platformCostOverride } : {}),
+          additionalUnitCosts,
+        },
+      },
+    };
+  }
+
+  let unitProductionCost: ValidatedProvenancedMoneyDto | undefined;
+  if (rawInputs.unitProductionCost !== undefined) {
+    const parsedCost = validateProvenancedMoney(
+      rawInputs.unitProductionCost,
+      'inputs.unitProductionCost',
+      true,
+      baseCurrency,
+      issues,
+    );
+    if (parsedCost) {
+      unitProductionCost = parsedCost;
+    }
+  }
+
   if (issues.length > 0) {
     return { ok: false, issues };
   }
@@ -575,17 +673,8 @@ export function validateSaveRevisionBodyResult(
     value: {
       inputsSchemaVersion: 1,
       inputs: {
-        marketplace,
-        format: format as BookFormat,
-        ...(concept !== undefined ? { concept } : {}),
-        ...(rawInputs.pageCount !== undefined ? { pageCount: rawInputs.pageCount as number } : {}),
-        ...(rawInputs.fileSizeMb !== undefined
-          ? { fileSizeMb: rawInputs.fileSizeMb as string }
-          : {}),
-        listPrice: listPrice as ValidatedProvenancedMoneyDto,
+        ...commonBase,
         ...(unitProductionCost !== undefined ? { unitProductionCost } : {}),
-        fixedCosts,
-        scenarios: scenarios as Record<ScenarioName, ValidatedScenarioInputDto>,
       },
     },
   };
@@ -710,10 +799,27 @@ export function computeMissingEvidenceFields(
     missing.push('listPrice');
   }
   if (
+    'unitProductionCost' in inputs &&
     inputs.unitProductionCost &&
     !hasFieldEvidence('unitProductionCost', inputs.unitProductionCost, attachedEvidence)
   ) {
     missing.push('unitProductionCost');
+  }
+  if (
+    'platformCostOverride' in inputs &&
+    inputs.platformCostOverride &&
+    !hasFieldEvidence('platformCostOverride', inputs.platformCostOverride, attachedEvidence)
+  ) {
+    missing.push('platformCostOverride');
+  }
+  if ('additionalUnitCosts' in inputs) {
+    for (let i = 0; i < inputs.additionalUnitCosts.length; i++) {
+      const cost = inputs.additionalUnitCosts[i];
+      const path = `additionalUnitCosts[${i}]`;
+      if (cost && !hasFieldEvidence(path, cost, attachedEvidence)) {
+        missing.push(path);
+      }
+    }
   }
   for (let i = 0; i < inputs.fixedCosts.length; i++) {
     const cost = inputs.fixedCosts[i];
@@ -743,7 +849,7 @@ export function getEvidenceTargetFields(
     },
   ];
 
-  if (inputs.unitProductionCost) {
+  if ('unitProductionCost' in inputs && inputs.unitProductionCost) {
     fields.push({
       fieldPath: 'unitProductionCost',
       label: 'Unit production cost',
@@ -752,6 +858,31 @@ export function getEvidenceTargetFields(
         Array.isArray(inputs.unitProductionCost.evidenceRefs) &&
         inputs.unitProductionCost.evidenceRefs.length > 0,
     });
+  }
+
+  if ('platformCostOverride' in inputs && inputs.platformCostOverride) {
+    fields.push({
+      fieldPath: 'platformCostOverride',
+      label: 'Platform cost override',
+      provenance: inputs.platformCostOverride.provenance,
+      hasRevisionRefs:
+        Array.isArray(inputs.platformCostOverride.evidenceRefs) &&
+        inputs.platformCostOverride.evidenceRefs.length > 0,
+    });
+  }
+
+  if ('additionalUnitCosts' in inputs) {
+    for (let i = 0; i < inputs.additionalUnitCosts.length; i++) {
+      const cost = inputs.additionalUnitCosts[i];
+      if (cost) {
+        fields.push({
+          fieldPath: `additionalUnitCosts[${i}]`,
+          label: `Additional unit cost: ${cost.label}`,
+          provenance: cost.provenance,
+          hasRevisionRefs: Array.isArray(cost.evidenceRefs) && cost.evidenceRefs.length > 0,
+        });
+      }
+    }
   }
 
   for (let i = 0; i < inputs.fixedCosts.length; i++) {

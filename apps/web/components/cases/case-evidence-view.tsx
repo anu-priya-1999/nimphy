@@ -31,6 +31,7 @@ import { PROVENANCE_LABELS } from './case-inputs-state';
 export interface CaseEvidenceRevisionData {
   readonly revisionId: string;
   readonly revisionNo: number;
+  readonly inputsSchemaVersion: number;
   readonly inputsHash: string;
   readonly createdAt: string;
   readonly inputs: Record<string, unknown>;
@@ -119,7 +120,7 @@ export function CaseEvidenceView({
   const parsedInputs = useMemo(() => {
     if (!initialRevision) return null;
     const result = validateSaveRevisionBodyResult({
-      inputsSchemaVersion: 1,
+      inputsSchemaVersion: initialRevision.inputsSchemaVersion,
       inputs: initialRevision.inputs,
     });
     return result.ok ? result.value.inputs : null;

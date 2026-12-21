@@ -39,6 +39,7 @@ export interface CaseInputsFormProps {
   readonly caseStatus: 'active' | 'archived' | 'pending_deletion';
   readonly initialRevision: {
     readonly revisionNo: number;
+    readonly inputsSchemaVersion?: number;
     readonly inputsHash: string;
     readonly createdAt: string;
     readonly inputs: Record<string, unknown>;
@@ -84,8 +85,8 @@ export function CaseInputsForm({
 }: CaseInputsFormProps) {
   const [state, dispatch] = useReducer(
     caseInputsReducer,
-    initialRevision?.inputs ?? null,
-    (inputs) => createInitialCaseInputsState(inputs),
+    initialRevision,
+    (rev) => createInitialCaseInputsState(rev?.inputs ?? null, undefined, rev?.inputsSchemaVersion),
   );
 
   const [revisionMeta, setRevisionMeta] = useState<{
@@ -570,25 +571,30 @@ export function CaseInputsForm({
             </div>
           </div>
 
-          {/* Unit production cost */}
+          {/* Platform cost override (optional) */}
           <div className="grid grid-cols-1 gap-4 rounded-md border border-border bg-surface-subtle p-4 sm:grid-cols-2">
             <Field
-              id={fieldIdForPath('inputs.unitProductionCost.value.amountMinor')}
-              label="Unit production cost (optional)"
-              description="Non-negative per-unit printing or delivery cost."
-              error={issueByPath.get('inputs.unitProductionCost.value.amountMinor')}
+              id={fieldIdForPath('inputs.platformCostOverride.value.amountMinor')}
+              label="Platform cost override (optional)"
+              description="Replaces the Rule Pack-calculated platform cost when provided. Leave blank to use the Rule Pack rate."
+              error={issueByPath.get('inputs.platformCostOverride.value.amountMinor')}
             >
               {(controlProps) => (
                 <MoneyInput
                   {...controlProps}
                   currencyCode={state.currency}
                   disabled={isSubmitting}
-                  invalid={Boolean(issueByPath.get('inputs.unitProductionCost.value.amountMinor'))}
-                  value={state.unitProductionCost.amountText}
+                  invalid={Boolean(
+                    issueByPath.get('inputs.platformCostOverride.value.amountMinor'),
+                  )}
+                  value={state.platformCostOverride.amountText}
                   placeholder={state.currency === 'JPY' ? '450' : '4.50'}
                   onChange={(e) => {
-                    dispatch({ type: 'SET_UNIT_COST_AMOUNT', amountText: e.target.value });
-                    clearPathIssue('inputs.unitProductionCost.value.amountMinor');
+                    dispatch({
+                      type: 'SET_PLATFORM_COST_OVERRIDE_AMOUNT',
+                      amountText: e.target.value,
+                    });
+                    clearPathIssue('inputs.platformCostOverride.value.amountMinor');
                   }}
                 />
               )}
@@ -597,23 +603,162 @@ export function CaseInputsForm({
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-foreground-muted">Provenance</span>
-                <ProvenanceBadge provenance={state.unitProductionCost.provenance} />
+                <ProvenanceBadge provenance={state.platformCostOverride.provenance} />
               </div>
               <Select
-                id={fieldIdForPath('inputs.unitProductionCost.provenance')}
-                label="Unit production cost provenance"
-                description={PROVENANCE_DESCRIPTIONS[state.unitProductionCost.provenance]}
-                value={state.unitProductionCost.provenance}
+                id={fieldIdForPath('inputs.platformCostOverride.provenance')}
+                label="Platform cost override provenance"
+                description={PROVENANCE_DESCRIPTIONS[state.platformCostOverride.provenance]}
+                value={state.platformCostOverride.provenance}
                 disabled={isSubmitting}
                 options={PROVENANCE_OPTIONS}
                 onChange={(e) =>
                   dispatch({
-                    type: 'SET_UNIT_COST_PROVENANCE',
+                    type: 'SET_PLATFORM_COST_OVERRIDE_PROVENANCE',
                     provenance: e.target.value as Provenance,
                   })
                 }
               />
             </div>
+          </div>
+
+          {/* Additional per-unit expenses */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Additional per-unit expenses
+                </h3>
+                <p className="text-xs text-foreground-muted">
+                  Per-unit variable costs (e.g., fulfillment fee, packaging, payment fee) added on
+                  top of platform cost. Excluded from platform cost variance.
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={isSubmitting || state.additionalUnitCosts.length >= 100}
+                onClick={() => dispatch({ type: 'ADD_ADDITIONAL_UNIT_COST' })}
+              >
+                Add per-unit expense
+              </Button>
+            </div>
+
+            {state.additionalUnitCosts.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border-strong p-4 text-xs text-foreground-muted">
+                No additional per-unit expenses added.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {state.additionalUnitCosts.map((row, idx) => {
+                  const labelPath = `inputs.additionalUnitCosts[${idx}].label`;
+                  const amountPath = `inputs.additionalUnitCosts[${idx}].value.amountMinor`;
+                  const provPath = `inputs.additionalUnitCosts[${idx}].provenance`;
+                  return (
+                    <div
+                      key={row.clientId}
+                      className="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground-muted">
+                          Per-unit expense #{idx + 1}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <ProvenanceBadge provenance={row.provenance} />
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isSubmitting}
+                            aria-label={`Remove per-unit expense ${idx + 1}${row.label.trim() ? `: ${row.label.trim()}` : ''}`}
+                            onClick={() =>
+                              dispatch({
+                                type: 'REMOVE_ADDITIONAL_UNIT_COST',
+                                clientId: row.clientId,
+                              })
+                            }
+                          >
+                            Remove
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <Field
+                          id={fieldIdForPath(labelPath)}
+                          label="Label"
+                          error={issueByPath.get(labelPath)}
+                          required
+                        >
+                          {(controlProps) => (
+                            <input
+                              {...controlProps}
+                              type="text"
+                              maxLength={100}
+                              disabled={isSubmitting}
+                              value={row.label}
+                              placeholder="e.g., Fulfillment fee"
+                              onChange={(e) => {
+                                dispatch({
+                                  type: 'SET_ADDITIONAL_UNIT_COST_LABEL',
+                                  clientId: row.clientId,
+                                  label: e.target.value,
+                                });
+                                clearPathIssue(labelPath);
+                              }}
+                              className={inputClass(
+                                Boolean(issueByPath.get(labelPath)),
+                                isSubmitting,
+                              )}
+                            />
+                          )}
+                        </Field>
+
+                        <Field
+                          id={fieldIdForPath(amountPath)}
+                          label="Amount"
+                          error={issueByPath.get(amountPath)}
+                          required
+                        >
+                          {(controlProps) => (
+                            <MoneyInput
+                              {...controlProps}
+                              currencyCode={state.currency}
+                              disabled={isSubmitting}
+                              invalid={Boolean(issueByPath.get(amountPath))}
+                              value={row.amountText}
+                              placeholder={state.currency === 'JPY' ? '150' : '1.50'}
+                              onChange={(e) => {
+                                dispatch({
+                                  type: 'SET_ADDITIONAL_UNIT_COST_AMOUNT',
+                                  clientId: row.clientId,
+                                  amountText: e.target.value,
+                                });
+                                clearPathIssue(amountPath);
+                              }}
+                            />
+                          )}
+                        </Field>
+
+                        <Select
+                          id={fieldIdForPath(provPath)}
+                          label="Provenance"
+                          value={row.provenance}
+                          disabled={isSubmitting}
+                          options={PROVENANCE_OPTIONS}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'SET_ADDITIONAL_UNIT_COST_PROVENANCE',
+                              clientId: row.clientId,
+                              provenance: e.target.value as Provenance,
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Fixed costs */}

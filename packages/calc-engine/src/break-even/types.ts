@@ -1,6 +1,6 @@
 import type { BookFormat, CurrencyCode, Money } from '@nimphy/domain';
 import type { Rational, RoundingMode, RoundingPoint } from '../math/rational';
-import type { CalculationTraceStep } from '../per-unit/types';
+import type { CalcAdditionalUnitCostItem, CalculationTraceStep } from '../per-unit/types';
 
 /**
  * Input contract for calculating break-even economics.
@@ -18,6 +18,8 @@ export interface BreakEvenInput {
   readonly pages?: number;
   readonly fileSizeMb?: string;
   readonly costVariancePercent?: string;
+  readonly platformCostOverrideMinor?: number;
+  readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
 }
 
 /**
@@ -89,6 +91,17 @@ export interface BreakEvenCalculationTrace {
     readonly pages?: number;
     readonly fileSizeMb?: string;
     readonly costVariancePercent: string;
+    readonly platformCostOverrideMinor?: number;
+    readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
+  };
+  readonly costSummary?: {
+    readonly rulePackPlatformCostDecimalString: string;
+    readonly effectivePlatformCostSource: 'rule_pack' | 'override';
+    readonly effectivePlatformCostDecimalString: string;
+    readonly variedPlatformCostDecimalString: string;
+    readonly additionalUnitCosts: readonly CalcAdditionalUnitCostItem[];
+    readonly additionalUnitCostsTotalMinor: number;
+    readonly totalVariableCostDecimalString: string;
   };
   readonly unitContribution: {
     readonly roundingPoint: RoundingPoint;

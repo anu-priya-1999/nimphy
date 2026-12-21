@@ -39,6 +39,7 @@ export default async function CaseInputsPage({ params }: CaseInputsPageProps) {
 
   let initialRevision: {
     readonly revisionNo: number;
+    readonly inputsSchemaVersion: number;
     readonly inputsHash: string;
     readonly createdAt: string;
     readonly inputs: Record<string, unknown>;
@@ -56,6 +57,7 @@ export default async function CaseInputsPage({ params }: CaseInputsPageProps) {
       );
       initialRevision = {
         revisionNo: revision.revisionNo,
+        inputsSchemaVersion: revision.inputsSchemaVersion,
         inputsHash: revision.inputsHash,
         createdAt: revision.createdAt,
         inputs: revision.inputs,

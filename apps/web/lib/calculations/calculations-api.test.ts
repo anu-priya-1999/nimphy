@@ -42,7 +42,9 @@ import {
   handleRunCalculation,
   type CalculationRouteDeps,
 } from './handlers';
-import { runCalculationUseCase } from './use-cases';
+import { resolveCalculationCostInputs, runCalculationUseCase } from './use-cases';
+import * as sharedValidation from '../cases/shared-validation';
+import { validateSaveRevisionBodyResult } from '../cases/shared-validation';
 import { normalizeCanonicalDecimalString, validateRunCalculationBody } from './validation';
 
 const USER_ID: UserId = parseUserId('00000000-0000-4000-8000-000000000001');
@@ -745,6 +747,483 @@ describe('STEP-013 Calculation Validation & API (EP-009, EP-010, EP-014)', () =>
       expect(nonOwnerGetBody.title).toBe('Resource not found');
       expect(nonOwnerGetBody.detail).toBeUndefined();
       expect(nonOwnerGetBody.trace).toBeUndefined();
+    }
+  });
+});
+
+describe('Persisted Revision Runtime Validation & v1/v2 Cost Adapter', () => {
+  function makeValidV1Revision(
+    overrides: Partial<CaseRevisionRecord> = {},
+    inputOverrides: Record<string, unknown> = {},
+  ): CaseRevisionRecord {
+    const inputs: Record<string, unknown> = {
+      marketplace: 'TEST_MARKETPLACE',
+      format: 'ebook',
+      fileSizeMb: '2',
+      listPrice: {
+        value: { amountMinor: 499, currency: 'USD' },
+        provenance: 'user_input',
+      },
+      unitProductionCost: {
+        value: { amountMinor: 50, currency: 'USD' },
+        provenance: 'estimate',
+      },
+      fixedCosts: [
+        {
+          label: 'Editing',
+          value: { amountMinor: 90000, currency: 'USD' },
+          provenance: 'user_input',
+        },
+      ],
+      scenarios: {
+        low: { units: 100, listPriceMinor: 299, costVariancePercent: '0' },
+        base: { units: 500, listPriceMinor: 499, costVariancePercent: '0' },
+        high: { units: 1200, listPriceMinor: 999, costVariancePercent: '0' },
+      },
+      ...inputOverrides,
+    };
+
+    return makeRevisionRecord({
+      inputsSchemaVersion: 1,
+      inputsHash: hashCanonicalJson(inputs),
+      inputs,
+      ...overrides,
+    });
+  }
+
+  function makeValidV2Revision(
+    overrides: Partial<CaseRevisionRecord> = {},
+    inputOverrides: Record<string, unknown> = {},
+  ): CaseRevisionRecord {
+    const inputs: Record<string, unknown> = {
+      marketplace: 'TEST_MARKETPLACE',
+      format: 'ebook',
+      fileSizeMb: '2',
+      listPrice: {
+        value: { amountMinor: 499, currency: 'USD' },
+        provenance: 'user_input',
+      },
+      platformCostOverride: {
+        value: { amountMinor: 40, currency: 'USD' },
+        provenance: 'estimate',
+      },
+      additionalUnitCosts: [
+        {
+          label: 'Fulfillment',
+          value: { amountMinor: 25, currency: 'USD' },
+          provenance: 'user_input',
+        },
+      ],
+      fixedCosts: [
+        {
+          label: 'Editing',
+          value: { amountMinor: 90000, currency: 'USD' },
+          provenance: 'user_input',
+        },
+      ],
+      scenarios: {
+        low: { units: 100, listPriceMinor: 299, costVariancePercent: '0' },
+        base: { units: 500, listPriceMinor: 499, costVariancePercent: '0' },
+        high: { units: 1200, listPriceMinor: 999, costVariancePercent: '0' },
+      },
+      ...inputOverrides,
+    };
+
+    return makeRevisionRecord({
+      inputsSchemaVersion: 2,
+      inputsHash: hashCanonicalJson(inputs),
+      inputs,
+      ...overrides,
+    });
+  }
+
+  it('adapts validated v1 and v2 inputs strictly by inputsSchemaVersion', () => {
+    const v1Rev = makeValidV1Revision();
+    const v1Validated = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: v1Rev.inputsSchemaVersion,
+      inputs: v1Rev.inputs,
+    });
+    expect(v1Validated.ok).toBe(true);
+    if (!v1Validated.ok) return;
+    expect(v1Validated.value.inputsSchemaVersion).toBe(1);
+    expect(resolveCalculationCostInputs(v1Validated.value)).toEqual({
+      platformCostOverrideMinor: 50,
+      additionalUnitCosts: [],
+    });
+
+    const v2Rev = makeValidV2Revision();
+    const v2Validated = validateSaveRevisionBodyResult({
+      inputsSchemaVersion: v2Rev.inputsSchemaVersion,
+      inputs: v2Rev.inputs,
+    });
+    expect(v2Validated.ok).toBe(true);
+    if (!v2Validated.ok) return;
+    expect(v2Validated.value.inputsSchemaVersion).toBe(2);
+    expect(resolveCalculationCostInputs(v2Validated.value)).toEqual({
+      platformCostOverrideMinor: 40,
+      additionalUnitCosts: [{ label: 'Fulfillment', amountMinor: 25 }],
+    });
+  });
+
+  it('calculates valid persisted v1 and v2 revisions and records expected trace/results', async () => {
+    // v1 with legacy unitProductionCost: 50 cents -> maps to platformCostOverrideMinor: 50
+    const { deps: v1Deps } = createFakeDeps({ revision: makeValidV1Revision() });
+    const v1Res = await handleRunCalculation(
+      new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+        }),
+      }),
+      { caseId: CASE_ID, revisionNo: '1' },
+      v1Deps,
+    );
+    expect(v1Res.status).toBe(200);
+    const v1Dto = (await v1Res.json()) as {
+      runId: string;
+      scenarios: { base: { applicableCost: { amountMinor: number } } };
+    };
+    // 500 units * 50 cents override = 25000 cents
+    expect(v1Dto.scenarios.base.applicableCost.amountMinor).toBe(25000);
+
+    // v2 with platformCostOverride: 40 cents + additionalUnitCosts: 25 cents = 65 cents/unit
+    const { deps: v2Deps } = createFakeDeps({ revision: makeValidV2Revision() });
+    const v2Res = await handleRunCalculation(
+      new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+        }),
+      }),
+      { caseId: CASE_ID, revisionNo: '1' },
+      v2Deps,
+    );
+    expect(v2Res.status).toBe(200);
+    const v2Dto = (await v2Res.json()) as {
+      runId: string;
+      scenarios: { base: { applicableCost: { amountMinor: number } } };
+    };
+    // 500 units * (40 + 25) cents = 32500 cents
+    expect(v2Dto.scenarios.base.applicableCost.amountMinor).toBe(32500);
+
+    // Verify trace preserves schema-adapted cost breakdown
+    const traceRes = await handleGetCalculationRun(
+      new Request(`http://localhost/api/v1/runs/${v2Dto.runId}?include=trace`),
+      { runId: v2Dto.runId },
+      v2Deps,
+    );
+    expect(traceRes.status).toBe(200);
+    const traceDto = (await traceRes.json()) as {
+      trace: {
+        scenarios: {
+          base: {
+            perUnitSummary: {
+              effectivePlatformCostSource: string;
+              additionalUnitCosts: readonly { label: string; amountMinor: number }[];
+            };
+          };
+        };
+      };
+    };
+    expect(traceDto.trace.scenarios.base.perUnitSummary.effectivePlatformCostSource).toBe(
+      'override',
+    );
+    expect(traceDto.trace.scenarios.base.perUnitSummary.additionalUnitCosts).toEqual([
+      { label: 'Fulfillment', amountMinor: 25 },
+    ]);
+  });
+
+  it('rejects invalid persisted revisions with 500 ERR-SYS-001 before Rule Pack selection or calculation and leaks no DB values', async () => {
+    const v1Base = makeValidV1Revision().inputs;
+    const v2Base = makeValidV2Revision().inputs;
+
+    const invalidCases: Array<{
+      readonly name: string;
+      readonly revision: CaseRevisionRecord;
+      readonly secretMarker: string;
+    }> = [
+      {
+        name: 'unsupported schema version (3)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 3,
+          inputs: {
+            ...v2Base,
+            marketplace: 'SECRET_MARKETPLACE_V3',
+          },
+        }),
+        secretMarker: 'SECRET_MARKETPLACE_V3',
+      },
+      {
+        name: 'v1 revision containing v2-only fields',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 1,
+          inputs: {
+            ...v1Base,
+            platformCostOverride: {
+              value: { amountMinor: 100, currency: 'USD' },
+              provenance: 'user_input',
+            },
+            additionalUnitCosts: [
+              {
+                label: 'SECRET_V2_COST_IN_V1',
+                value: { amountMinor: 25, currency: 'USD' },
+                provenance: 'user_input',
+              },
+            ],
+          },
+        }),
+        secretMarker: 'SECRET_V2_COST_IN_V1',
+      },
+      {
+        name: 'v2 revision containing legacy v1-only unitProductionCost',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 2,
+          inputs: {
+            ...v2Base,
+            unitProductionCost: {
+              value: { amountMinor: 100, currency: 'USD' },
+              provenance: 'user_input',
+            },
+            marketplace: 'SECRET_V1_FIELD_IN_V2',
+          },
+        }),
+        secretMarker: 'SECRET_V1_FIELD_IN_V2',
+      },
+      {
+        name: 'missing mandatory properties (missing scenarios)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 2,
+          inputs: {
+            marketplace: 'SECRET_MISSING_SCENARIOS',
+            format: 'ebook',
+            listPrice: v2Base.listPrice,
+            fixedCosts: [],
+            additionalUnitCosts: [],
+          },
+        }),
+        secretMarker: 'SECRET_MISSING_SCENARIOS',
+      },
+      {
+        name: 'malformed JSON structure (null inputs)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 2,
+          inputs: null as unknown as Record<string, unknown>,
+        }),
+        secretMarker: 'inputs',
+      },
+      {
+        name: 'malformed JSON structure (string inputs)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 1,
+          inputs: 'SECRET_RAW_STRING_PAYLOAD' as unknown as Record<string, unknown>,
+        }),
+        secretMarker: 'SECRET_RAW_STRING_PAYLOAD',
+      },
+      {
+        name: 'invalid monetary value (zero listPrice)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 2,
+          inputs: {
+            ...v2Base,
+            marketplace: 'SECRET_ZERO_PRICE',
+            listPrice: {
+              value: { amountMinor: 0, currency: 'USD' },
+              provenance: 'user_input',
+            },
+          },
+        }),
+        secretMarker: 'SECRET_ZERO_PRICE',
+      },
+      {
+        name: 'invalid currency and scenario data',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 2,
+          inputs: {
+            ...v2Base,
+            marketplace: 'SECRET_BAD_CURRENCY',
+            listPrice: {
+              value: { amountMinor: 499, currency: 'XYZ' },
+              provenance: 'user_input',
+            },
+            scenarios: {
+              low: { units: -5, listPriceMinor: 299 },
+              base: { units: 500, listPriceMinor: 499 },
+              high: { units: 1200, listPriceMinor: 999 },
+            },
+          },
+        }),
+        secretMarker: 'SECRET_BAD_CURRENCY',
+      },
+    ];
+
+    for (const testCase of invalidCases) {
+      const { deps, rulePackRepo, calcRepo, pinned } = createFakeDeps({
+        revision: testCase.revision,
+      });
+
+      const req = new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+        }),
+      });
+
+      const res = await handleRunCalculation(req, { caseId: CASE_ID, revisionNo: '1' }, deps);
+      expect(res.status, testCase.name).toBe(500);
+      expect(res.headers.get('x-correlation-id'), testCase.name).toBe('corr-step-013');
+
+      const rawText = await res.text();
+      const body = JSON.parse(rawText) as {
+        type: string;
+        code: string;
+        title: string;
+        status: number;
+        correlationId: string;
+        errors?: unknown;
+        detail?: unknown;
+      };
+
+      expect(body.type, testCase.name).toBe('https://nimphy.example/errors/ERR-SYS-001');
+      expect(body.code, testCase.name).toBe('ERR-SYS-001');
+      expect(body.title, testCase.name).toBe('Unexpected error');
+      expect(body.status, testCase.name).toBe(500);
+      expect(body.correlationId, testCase.name).toBe('corr-step-013');
+      expect(body.errors, testCase.name).toBeUndefined();
+      expect(body.detail, testCase.name).toBeUndefined();
+
+      if (testCase.secretMarker !== 'inputs') {
+        expect(rawText, testCase.name).not.toContain(testCase.secretMarker);
+      }
+      expect(rawText, testCase.name).not.toContain('unitProductionCost');
+      expect(rawText, testCase.name).not.toContain('platformCostOverride');
+
+      // Must fail before idempotency check, Rule Pack selection, or calculation persistence
+      expect(vi.mocked(calcRepo.findRunByRequestIdentity), testCase.name).not.toHaveBeenCalled();
+      expect(vi.mocked(calcRepo.getPinnedRulePackId), testCase.name).not.toHaveBeenCalled();
+      expect(vi.mocked(rulePackRepo.findRulePacksByCriteria), testCase.name).not.toHaveBeenCalled();
+      expect(vi.mocked(rulePackRepo.getRulePackById), testCase.name).not.toHaveBeenCalled();
+      expect(vi.mocked(calcRepo.insertCalculationRunIfAbsent), testCase.name).not.toHaveBeenCalled();
+      expect(pinned.size, testCase.name).toBe(0);
+    }
+  });
+
+  it('rejects malformed or unsupported persisted revision inputs in getCalculationRunUseCase with 500 ERR-SYS-001 before evidence computation', async () => {
+    const v1Base = makeValidV1Revision().inputs;
+    const v2Base = makeValidV2Revision().inputs;
+
+    const { deps, caseRepo } = createFakeDeps({ revision: makeValidV2Revision() });
+    const runRes = await handleRunCalculation(
+      new Request(`http://localhost/api/v1/cases/${CASE_ID}/revisions/1/runs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+        }),
+      }),
+      { caseId: CASE_ID, revisionNo: '1' },
+      deps,
+    );
+    expect(runRes.status).toBe(200);
+    const { runId } = (await runRes.json()) as { runId: string };
+
+    const invalidCases: Array<{
+      readonly name: string;
+      readonly revision: CaseRevisionRecord;
+      readonly secretMarker: string;
+    }> = [
+      {
+        name: 'unsupported schema version (3)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 3,
+          inputs: {
+            ...v2Base,
+            marketplace: 'SECRET_GET_RUN_V3',
+          },
+        }),
+        secretMarker: 'SECRET_GET_RUN_V3',
+      },
+      {
+        name: 'v1 revision containing v2-only fields',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 1,
+          inputs: {
+            ...v1Base,
+            additionalUnitCosts: [
+              {
+                label: 'SECRET_GET_RUN_V2_IN_V1',
+                value: { amountMinor: 25, currency: 'USD' },
+                provenance: 'user_input',
+              },
+            ],
+          },
+        }),
+        secretMarker: 'SECRET_GET_RUN_V2_IN_V1',
+      },
+      {
+        name: 'malformed JSON structure (null inputs)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 2,
+          inputs: null as unknown as Record<string, unknown>,
+        }),
+        secretMarker: 'inputs',
+      },
+      {
+        name: 'malformed JSON structure (string inputs)',
+        revision: makeRevisionRecord({
+          inputsSchemaVersion: 1,
+          inputs: 'SECRET_GET_RUN_RAW_STRING' as unknown as Record<string, unknown>,
+        }),
+        secretMarker: 'SECRET_GET_RUN_RAW_STRING',
+      },
+    ];
+
+    const computeEvidenceSpy = vi.spyOn(sharedValidation, 'computeMissingEvidenceFields');
+    try {
+      for (const testCase of invalidCases) {
+        computeEvidenceSpy.mockClear();
+        vi.mocked(caseRepo.getRevisionByIdForUser!).mockResolvedValueOnce({
+          revision: testCase.revision,
+          evidenceItems: [],
+        });
+
+        const res = await handleGetCalculationRun(
+          new Request(`http://localhost/api/v1/runs/${runId}`),
+          { runId },
+          deps,
+        );
+        expect(res.status, testCase.name).toBe(500);
+        expect(res.headers.get('x-correlation-id'), testCase.name).toBe('corr-step-013');
+
+        const rawText = await res.text();
+        const body = JSON.parse(rawText) as {
+          type: string;
+          code: string;
+          title: string;
+          status: number;
+          correlationId: string;
+          errors?: unknown;
+          detail?: unknown;
+        };
+
+        expect(body.type, testCase.name).toBe('https://nimphy.example/errors/ERR-SYS-001');
+        expect(body.code, testCase.name).toBe('ERR-SYS-001');
+        expect(body.title, testCase.name).toBe('Unexpected error');
+        expect(body.status, testCase.name).toBe(500);
+        expect(body.correlationId, testCase.name).toBe('corr-step-013');
+        expect(body.errors, testCase.name).toBeUndefined();
+        expect(body.detail, testCase.name).toBeUndefined();
+
+        if (testCase.secretMarker !== 'inputs') {
+          expect(rawText, testCase.name).not.toContain(testCase.secretMarker);
+        }
+
+        expect(computeEvidenceSpy, testCase.name).not.toHaveBeenCalled();
+      }
+    } finally {
+      computeEvidenceSpy.mockRestore();
     }
   });
 });

@@ -10,6 +10,7 @@ function makeRevision(overrides?: Partial<CaseEvidenceRevisionData>): CaseEviden
   return {
     revisionId: REV_ID,
     revisionNo: 1,
+    inputsSchemaVersion: 1,
     inputsHash: 'sha256-rev-1',
     createdAt: '2026-11-30T10:00:00.000Z',
     inputs: {
@@ -256,5 +257,50 @@ describe('CaseEvidenceView', () => {
       expect(screen.getByText('Temporary persistence failure.')).toBeTruthy();
     });
     expect(screen.getByText(/corr-ev-500/)).toBeTruthy();
+  });
+
+  it('validates v2 revisions using inputsSchemaVersion 2 and displays platformCostOverride and additionalUnitCosts', () => {
+    const v2Rev = makeRevision({
+      inputsSchemaVersion: 2,
+      inputs: {
+        marketplace: 'Amazon KDP US',
+        format: 'paperback',
+        listPrice: {
+          value: { amountMinor: 1499, currency: 'USD' },
+          provenance: 'user_input',
+        },
+        platformCostOverride: {
+          value: { amountMinor: 450, currency: 'USD' },
+          provenance: 'estimate',
+        },
+        additionalUnitCosts: [
+          {
+            label: 'Fulfillment',
+            value: { amountMinor: 120, currency: 'USD' },
+            provenance: 'official_fact',
+          },
+        ],
+        fixedCosts: [],
+        scenarios: {
+          low: { units: 100, listPriceMinor: 1299 },
+          base: { units: 400, listPriceMinor: 1499 },
+          high: { units: 1200, listPriceMinor: 1799 },
+        },
+      },
+    });
+
+    render(
+      <CaseEvidenceView
+        caseId={CASE_ID}
+        caseTitle="Sci-Fi Novel"
+        caseStatus="active"
+        initialRevision={v2Rev}
+      />,
+    );
+
+    expect(screen.getByRole('option', { name: /Platform cost override \(platformCostOverride\)/ })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: /Additional unit cost: Fulfillment \(additionalUnitCosts\[0\]\)/ }),
+    ).toBeTruthy();
   });
 });

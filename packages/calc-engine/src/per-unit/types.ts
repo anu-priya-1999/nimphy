@@ -81,6 +81,14 @@ export interface CalcRulePack {
 }
 
 /**
+ * Additional per-unit variable expense item (excluded from platform cost variance).
+ */
+export interface CalcAdditionalUnitCostItem {
+  readonly label: string;
+  readonly amountMinor: number;
+}
+
+/**
  * Input contract for per-unit financial calculations.
  */
 export interface PerUnitCalcInput {
@@ -89,6 +97,8 @@ export interface PerUnitCalcInput {
   readonly format: BookFormat | string;
   readonly pages?: number;
   readonly fileSizeMb?: string;
+  readonly platformCostOverrideMinor?: number;
+  readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
 }
 
 /**
@@ -109,6 +119,14 @@ export interface CostBreakdown {
   readonly exactCostDenominator?: string;
   readonly exactCostDecimalString?: string;
   readonly roundedCostMinor?: number | null;
+  readonly rulePackPlatformCostNumerator?: string;
+  readonly rulePackPlatformCostDenominator?: string;
+  readonly rulePackPlatformCostDecimalString?: string;
+  readonly effectivePlatformCostSource?: 'rule_pack' | 'override';
+  readonly platformCostOverrideMinor?: number;
+  readonly effectivePlatformCostDecimalString?: string;
+  readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
+  readonly additionalUnitCostsTotalMinor?: number;
 }
 
 /**
@@ -189,6 +207,8 @@ export interface CalculationTrace {
     readonly format: BookFormat;
     readonly pages?: number;
     readonly fileSizeMb?: string;
+    readonly platformCostOverrideMinor?: number;
+    readonly additionalUnitCosts?: readonly CalcAdditionalUnitCostItem[];
   };
   readonly selectedTier: {
     readonly name: string;
@@ -246,6 +266,11 @@ export interface PerUnitEconomics {
   readonly exactGrossRoyalty: Rational;
   readonly exactApplicableCost: Rational;
   readonly exactNetContribution: Rational;
+  readonly effectivePlatformCostSource: 'rule_pack' | 'override';
+  readonly exactRulePackPlatformCost: Rational;
+  readonly exactEffectivePlatformCost: Rational;
+  readonly additionalUnitCosts: readonly CalcAdditionalUnitCostItem[];
+  readonly additionalUnitCostsTotalMinor: number;
   readonly costBreakdown: CostBreakdown;
   readonly rounding: {
     readonly mode: RoundingMode;

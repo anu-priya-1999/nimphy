@@ -13,6 +13,7 @@ import {
   isPlainObject,
   validateSaveRevisionBodyResult,
   type FieldValidationIssue,
+  type ValidatedAdditionalUnitCostDto,
   type ValidatedCaseInputsDto,
   type ValidatedFixedCostItemDto,
   type ValidatedProvenancedMoneyDto,
@@ -28,10 +29,13 @@ export interface MoneyFieldState {
   readonly evidenceRefs?: readonly string[];
 }
 
-export interface FixedCostRowState extends MoneyFieldState {
+export interface LabeledCostRowState extends MoneyFieldState {
   readonly clientId: string;
   readonly label: string;
 }
+
+export type FixedCostRowState = LabeledCostRowState;
+export type AdditionalUnitCostRowState = LabeledCostRowState;
 
 export interface ScenarioFieldState {
   readonly unitsText: string;
@@ -50,7 +54,9 @@ export interface CaseInputsFormState {
   readonly currency: CurrencyCode;
   readonly currencyNotice: string | null;
   readonly listPrice: MoneyFieldState;
-  readonly unitProductionCost: MoneyFieldState;
+  readonly platformCostOverride: MoneyFieldState;
+  readonly additionalUnitCosts: readonly AdditionalUnitCostRowState[];
+  readonly nextAdditionalUnitCostSeq: number;
   readonly fixedCosts: readonly FixedCostRowState[];
   readonly nextFixedCostSeq: number;
   readonly scenarios: Record<ScenarioName, ScenarioFieldState>;
@@ -69,7 +75,8 @@ function computeFormInputsSignature(
     | 'fileSizeMbText'
     | 'currency'
     | 'listPrice'
-    | 'unitProductionCost'
+    | 'platformCostOverride'
+    | 'additionalUnitCosts'
     | 'fixedCosts'
     | 'scenarios'
   >,
@@ -87,10 +94,15 @@ function computeFormInputsSignature(
       amountText: state.listPrice.amountText,
       provenance: state.listPrice.provenance,
     },
-    unitProductionCost: {
-      amountText: state.unitProductionCost.amountText,
-      provenance: state.unitProductionCost.provenance,
+    platformCostOverride: {
+      amountText: state.platformCostOverride.amountText,
+      provenance: state.platformCostOverride.provenance,
     },
+    additionalUnitCosts: state.additionalUnitCosts.map((c) => ({
+      label: c.label,
+      amountText: c.amountText,
+      provenance: c.provenance,
+    })),
     fixedCosts: state.fixedCosts.map((fc) => ({
       label: fc.label,
       amountText: fc.amountText,
@@ -120,8 +132,25 @@ export type CaseInputsAction =
   | { readonly type: 'CHANGE_CURRENCY'; readonly currency: CurrencyCode }
   | { readonly type: 'SET_LIST_PRICE_AMOUNT'; readonly amountText: string }
   | { readonly type: 'SET_LIST_PRICE_PROVENANCE'; readonly provenance: Provenance }
-  | { readonly type: 'SET_UNIT_COST_AMOUNT'; readonly amountText: string }
-  | { readonly type: 'SET_UNIT_COST_PROVENANCE'; readonly provenance: Provenance }
+  | { readonly type: 'SET_PLATFORM_COST_OVERRIDE_AMOUNT'; readonly amountText: string }
+  | { readonly type: 'SET_PLATFORM_COST_OVERRIDE_PROVENANCE'; readonly provenance: Provenance }
+  | { readonly type: 'ADD_ADDITIONAL_UNIT_COST' }
+  | { readonly type: 'REMOVE_ADDITIONAL_UNIT_COST'; readonly clientId: string }
+  | {
+      readonly type: 'SET_ADDITIONAL_UNIT_COST_LABEL';
+      readonly clientId: string;
+      readonly label: string;
+    }
+  | {
+      readonly type: 'SET_ADDITIONAL_UNIT_COST_AMOUNT';
+      readonly clientId: string;
+      readonly amountText: string;
+    }
+  | {
+      readonly type: 'SET_ADDITIONAL_UNIT_COST_PROVENANCE';
+      readonly clientId: string;
+      readonly provenance: Provenance;
+    }
   | { readonly type: 'ADD_FIXED_COST' }
   | { readonly type: 'REMOVE_FIXED_COST'; readonly clientId: string }
   | { readonly type: 'SET_FIXED_COST_LABEL'; readonly clientId: string; readonly label: string }
@@ -212,9 +241,62 @@ function toMoneyFieldState(
   };
 }
 
+function parseProvenancedMoneyRaw(raw: unknown): ValidatedProvenancedMoneyDto | undefined {
+  if (
+    isPlainObject(raw) &&
+    isPlainObject(raw.value) &&
+    typeof raw.value.amountMinor === 'number' &&
+    isSupportedCurrency(raw.value.currency) &&
+    isProvenance(raw.provenance)
+  ) {
+    return {
+      value: {
+        amountMinor: raw.value.amountMinor,
+        currency: raw.value.currency,
+      },
+      provenance: raw.provenance,
+      ...(Array.isArray(raw.evidenceRefs)
+        ? {
+            evidenceRefs: raw.evidenceRefs.filter((r): r is string => typeof r === 'string'),
+          }
+        : {}),
+    };
+  }
+  return undefined;
+}
+
+function parseLabeledCostRows(
+  rawList: unknown,
+  prefix: string,
+  locale?: string,
+): { readonly rows: LabeledCostRowState[]; readonly nextSeq: number } {
+  const rows: LabeledCostRowState[] = [];
+  let seq = 1;
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) {
+      if (isPlainObject(item) && typeof item.label === 'string') {
+        const moneyDto = parseProvenancedMoneyRaw(item);
+        if (moneyDto) {
+          const dto: ValidatedFixedCostItemDto = {
+            label: item.label,
+            ...moneyDto,
+          };
+          rows.push({
+            clientId: `${prefix}-${seq++}`,
+            label: dto.label,
+            ...toMoneyFieldState(dto, locale),
+          });
+        }
+      }
+    }
+  }
+  return { rows, nextSeq: seq };
+}
+
 export function createInitialCaseInputsState(
   rawInputs: Record<string, unknown> | null,
   locale?: string,
+  inputsSchemaVersion?: number,
 ): CaseInputsFormState {
   if (!rawInputs || !isPlainObject(rawInputs)) {
     const emptyState = {
@@ -228,7 +310,9 @@ export function createInitialCaseInputsState(
       currency: 'USD' as CurrencyCode,
       currencyNotice: null,
       listPrice: emptyMoneyField('user_input'),
-      unitProductionCost: emptyMoneyField('user_input'),
+      platformCostOverride: emptyMoneyField('user_input'),
+      additionalUnitCosts: [],
+      nextAdditionalUnitCostSeq: 1,
       fixedCosts: [],
       nextFixedCostSeq: 1,
       scenarios: {
@@ -256,89 +340,25 @@ export function createInitialCaseInputsState(
       : '';
   const fileSizeMbText = typeof rawInputs.fileSizeMb === 'string' ? rawInputs.fileSizeMb : '';
 
-  let currency: CurrencyCode = 'USD';
-  let listPriceDto: ValidatedProvenancedMoneyDto | undefined;
-  if (
-    isPlainObject(rawInputs.listPrice) &&
-    isPlainObject(rawInputs.listPrice.value) &&
-    typeof rawInputs.listPrice.value.amountMinor === 'number' &&
-    isSupportedCurrency(rawInputs.listPrice.value.currency) &&
-    isProvenance(rawInputs.listPrice.provenance)
-  ) {
-    currency = rawInputs.listPrice.value.currency;
-    listPriceDto = {
-      value: {
-        amountMinor: rawInputs.listPrice.value.amountMinor,
-        currency,
-      },
-      provenance: rawInputs.listPrice.provenance,
-      ...(Array.isArray(rawInputs.listPrice.evidenceRefs)
-        ? {
-            evidenceRefs: rawInputs.listPrice.evidenceRefs.filter(
-              (r): r is string => typeof r === 'string',
-            ),
-          }
-        : {}),
-    };
-  }
+  const listPriceDto = parseProvenancedMoneyRaw(rawInputs.listPrice);
+  const currency: CurrencyCode = listPriceDto?.value.currency ?? 'USD';
 
-  let unitCostDto: ValidatedProvenancedMoneyDto | undefined;
-  if (
-    isPlainObject(rawInputs.unitProductionCost) &&
-    isPlainObject(rawInputs.unitProductionCost.value) &&
-    typeof rawInputs.unitProductionCost.value.amountMinor === 'number' &&
-    isSupportedCurrency(rawInputs.unitProductionCost.value.currency) &&
-    isProvenance(rawInputs.unitProductionCost.provenance)
-  ) {
-    unitCostDto = {
-      value: {
-        amountMinor: rawInputs.unitProductionCost.value.amountMinor,
-        currency: rawInputs.unitProductionCost.value.currency,
-      },
-      provenance: rawInputs.unitProductionCost.provenance,
-      ...(Array.isArray(rawInputs.unitProductionCost.evidenceRefs)
-        ? {
-            evidenceRefs: rawInputs.unitProductionCost.evidenceRefs.filter(
-              (r): r is string => typeof r === 'string',
-            ),
-          }
-        : {}),
-    };
-  }
+  // v1 -> v2 compatibility adapter:
+  // Legacy v1 `unitProductionCost` maps to `platformCostOverride`, preserving value, provenance, and evidenceRefs.
+  const isV2 =
+    inputsSchemaVersion === 2 ||
+    'platformCostOverride' in rawInputs ||
+    'additionalUnitCosts' in rawInputs;
 
-  const fixedCosts: FixedCostRowState[] = [];
-  let seq = 1;
-  if (Array.isArray(rawInputs.fixedCosts)) {
-    for (const item of rawInputs.fixedCosts) {
-      if (
-        isPlainObject(item) &&
-        typeof item.label === 'string' &&
-        isPlainObject(item.value) &&
-        typeof item.value.amountMinor === 'number' &&
-        isSupportedCurrency(item.value.currency) &&
-        isProvenance(item.provenance)
-      ) {
-        const dto: ValidatedFixedCostItemDto = {
-          label: item.label,
-          value: {
-            amountMinor: item.value.amountMinor,
-            currency: item.value.currency,
-          },
-          provenance: item.provenance,
-          ...(Array.isArray(item.evidenceRefs)
-            ? {
-                evidenceRefs: item.evidenceRefs.filter((r): r is string => typeof r === 'string'),
-              }
-            : {}),
-        };
-        fixedCosts.push({
-          clientId: `fc-${seq++}`,
-          label: dto.label,
-          ...toMoneyFieldState(dto, locale),
-        });
-      }
-    }
-  }
+  const platformCostOverrideDto = isV2
+    ? parseProvenancedMoneyRaw(rawInputs.platformCostOverride)
+    : parseProvenancedMoneyRaw(rawInputs.unitProductionCost);
+
+  const additionalUnitCostsParsed = isV2
+    ? parseLabeledCostRows(rawInputs.additionalUnitCosts, 'auc', locale)
+    : { rows: [], nextSeq: 1 };
+
+  const fixedCostsParsed = parseLabeledCostRows(rawInputs.fixedCosts, 'fc', locale);
 
   const rawScenarios = isPlainObject(rawInputs.scenarios) ? rawInputs.scenarios : {};
   const mapScenario = (name: ScenarioName): ScenarioFieldState => {
@@ -371,9 +391,11 @@ export function createInitialCaseInputsState(
     currency,
     currencyNotice: null,
     listPrice: toMoneyFieldState(listPriceDto, locale),
-    unitProductionCost: toMoneyFieldState(unitCostDto, locale),
-    fixedCosts,
-    nextFixedCostSeq: seq,
+    platformCostOverride: toMoneyFieldState(platformCostOverrideDto, locale),
+    additionalUnitCosts: additionalUnitCostsParsed.rows,
+    nextAdditionalUnitCostSeq: additionalUnitCostsParsed.nextSeq,
+    fixedCosts: fixedCostsParsed.rows,
+    nextFixedCostSeq: fixedCostsParsed.nextSeq,
     scenarios: {
       low: mapScenario('low'),
       base: mapScenario('base'),
@@ -409,7 +431,8 @@ export function caseInputsReducer(
       if (action.currency === state.currency) return state;
       const hadMonetaryValues =
         state.listPrice.amountText.trim().length > 0 ||
-        state.unitProductionCost.amountText.trim().length > 0 ||
+        state.platformCostOverride.amountText.trim().length > 0 ||
+        state.additionalUnitCosts.some((c) => c.amountText.trim().length > 0) ||
         state.fixedCosts.some((fc) => fc.amountText.trim().length > 0) ||
         state.scenarios.low.listPriceText.trim().length > 0 ||
         state.scenarios.high.listPriceText.trim().length > 0;
@@ -421,7 +444,8 @@ export function caseInputsReducer(
           ? `Currency changed from ${state.currency} to ${action.currency}. Monetary amounts were cleared so you can re-enter them in ${action.currency} without silent conversion.`
           : null,
         listPrice: { ...state.listPrice, amountText: '' },
-        unitProductionCost: { ...state.unitProductionCost, amountText: '' },
+        platformCostOverride: { ...state.platformCostOverride, amountText: '' },
+        additionalUnitCosts: state.additionalUnitCosts.map((c) => ({ ...c, amountText: '' })),
         fixedCosts: state.fixedCosts.map((fc) => ({ ...fc, amountText: '' })),
         scenarios: {
           low: { ...state.scenarios.low, listPriceText: '' },
@@ -447,16 +471,62 @@ export function caseInputsReducer(
         listPrice: { ...state.listPrice, provenance: action.provenance },
       };
 
-    case 'SET_UNIT_COST_AMOUNT':
+    case 'SET_PLATFORM_COST_OVERRIDE_AMOUNT':
       return {
         ...state,
-        unitProductionCost: { ...state.unitProductionCost, amountText: action.amountText },
+        platformCostOverride: { ...state.platformCostOverride, amountText: action.amountText },
       };
 
-    case 'SET_UNIT_COST_PROVENANCE':
+    case 'SET_PLATFORM_COST_OVERRIDE_PROVENANCE':
       return {
         ...state,
-        unitProductionCost: { ...state.unitProductionCost, provenance: action.provenance },
+        platformCostOverride: { ...state.platformCostOverride, provenance: action.provenance },
+      };
+
+    case 'ADD_ADDITIONAL_UNIT_COST':
+      return {
+        ...state,
+        nextAdditionalUnitCostSeq: state.nextAdditionalUnitCostSeq + 1,
+        additionalUnitCosts: [
+          ...state.additionalUnitCosts,
+          {
+            clientId: `auc-${state.nextAdditionalUnitCostSeq}`,
+            label: '',
+            ...emptyMoneyField('user_input'),
+          },
+        ],
+      };
+
+    case 'REMOVE_ADDITIONAL_UNIT_COST':
+      return {
+        ...state,
+        additionalUnitCosts: state.additionalUnitCosts.filter(
+          (c) => c.clientId !== action.clientId,
+        ),
+      };
+
+    case 'SET_ADDITIONAL_UNIT_COST_LABEL':
+      return {
+        ...state,
+        additionalUnitCosts: state.additionalUnitCosts.map((c) =>
+          c.clientId === action.clientId ? { ...c, label: action.label } : c,
+        ),
+      };
+
+    case 'SET_ADDITIONAL_UNIT_COST_AMOUNT':
+      return {
+        ...state,
+        additionalUnitCosts: state.additionalUnitCosts.map((c) =>
+          c.clientId === action.clientId ? { ...c, amountText: action.amountText } : c,
+        ),
+      };
+
+    case 'SET_ADDITIONAL_UNIT_COST_PROVENANCE':
+      return {
+        ...state,
+        additionalUnitCosts: state.additionalUnitCosts.map((c) =>
+          c.clientId === action.clientId ? { ...c, provenance: action.provenance } : c,
+        ),
       };
 
     case 'ADD_FIXED_COST':
@@ -522,6 +592,15 @@ export function caseInputsReducer(
     case 'SYNC_SAVED_BASELINES': {
       const { savedInputs } = action;
       const savedCurrency = savedInputs.listPrice.value.currency;
+      const savedPlatformOverride =
+        'platformCostOverride' in savedInputs
+          ? savedInputs.platformCostOverride
+          : 'unitProductionCost' in savedInputs
+            ? savedInputs.unitProductionCost
+            : undefined;
+      const savedAdditionalUnitCosts =
+        'additionalUnitCosts' in savedInputs ? savedInputs.additionalUnitCosts : [];
+
       const nextState = {
         ...state,
         listPrice: {
@@ -530,19 +609,29 @@ export function caseInputsReducer(
           baselineCurrency: savedCurrency,
           evidenceRefs: savedInputs.listPrice.evidenceRefs,
         },
-        unitProductionCost: savedInputs.unitProductionCost
+        platformCostOverride: savedPlatformOverride
           ? {
-              ...state.unitProductionCost,
-              baselineAmountMinor: savedInputs.unitProductionCost.value.amountMinor,
-              baselineCurrency: savedInputs.unitProductionCost.value.currency,
-              evidenceRefs: savedInputs.unitProductionCost.evidenceRefs,
+              ...state.platformCostOverride,
+              baselineAmountMinor: savedPlatformOverride.value.amountMinor,
+              baselineCurrency: savedPlatformOverride.value.currency,
+              evidenceRefs: savedPlatformOverride.evidenceRefs,
             }
           : {
-              ...state.unitProductionCost,
+              ...state.platformCostOverride,
               baselineAmountMinor: null,
               baselineCurrency: null,
               evidenceRefs: undefined,
             },
+        additionalUnitCosts: state.additionalUnitCosts.map((c, idx) => {
+          const savedItem = savedAdditionalUnitCosts[idx];
+          if (!savedItem) return c;
+          return {
+            ...c,
+            baselineAmountMinor: savedItem.value.amountMinor,
+            baselineCurrency: savedItem.value.currency,
+            evidenceRefs: savedItem.evidenceRefs,
+          };
+        }),
         fixedCosts: state.fixedCosts.map((fc, idx) => {
           const savedItem = savedInputs.fixedCosts[idx];
           if (!savedItem) return fc;
@@ -607,27 +696,48 @@ export function buildAndValidateSaveRevisionPayload(
     pushParseIssue('inputs.listPrice.value.amountMinor', listPriceParsed.error);
   }
 
-  // Unit production cost (optional, >= 0)
-  let unitProductionCostDto: ValidatedProvenancedMoneyDto | undefined;
-  if (state.unitProductionCost.amountText.trim().length > 0) {
-    const parsedUnitCost = parseLocalizedMoney(
-      state.unitProductionCost.amountText,
+  // Platform cost override (optional, >= 0)
+  let platformCostOverrideDto: ValidatedProvenancedMoneyDto | undefined;
+  if (state.platformCostOverride.amountText.trim().length > 0) {
+    const parsedOverride = parseLocalizedMoney(
+      state.platformCostOverride.amountText,
       state.currency,
       { locale, allowZero: true },
     );
-    if (!parsedUnitCost.ok) {
-      pushParseIssue('inputs.unitProductionCost.value.amountMinor', parsedUnitCost.error);
+    if (!parsedOverride.ok) {
+      pushParseIssue('inputs.platformCostOverride.value.amountMinor', parsedOverride.error);
     } else {
       const refs = preserveEvidenceRefsIfUnchanged(
-        state.unitProductionCost,
-        parsedUnitCost.amountMinor,
+        state.platformCostOverride,
+        parsedOverride.amountMinor,
         state.currency,
       );
-      unitProductionCostDto = {
-        value: { amountMinor: parsedUnitCost.amountMinor, currency: state.currency },
-        provenance: state.unitProductionCost.provenance,
+      platformCostOverrideDto = {
+        value: { amountMinor: parsedOverride.amountMinor, currency: state.currency },
+        provenance: state.platformCostOverride.provenance,
         ...(refs !== undefined ? { evidenceRefs: refs } : {}),
       };
+    }
+  }
+
+  // Additional per-unit costs (array, >= 0)
+  const additionalUnitCostsDto: ValidatedAdditionalUnitCostDto[] = [];
+  for (let i = 0; i < state.additionalUnitCosts.length; i++) {
+    const row = state.additionalUnitCosts[i]!;
+    const parsedCost = parseLocalizedMoney(row.amountText, state.currency, {
+      locale,
+      allowZero: true,
+    });
+    if (!parsedCost.ok) {
+      pushParseIssue(`inputs.additionalUnitCosts[${i}].value.amountMinor`, parsedCost.error);
+    } else {
+      const refs = preserveEvidenceRefsIfUnchanged(row, parsedCost.amountMinor, state.currency);
+      additionalUnitCostsDto.push({
+        label: row.label,
+        value: { amountMinor: parsedCost.amountMinor, currency: state.currency },
+        provenance: row.provenance,
+        ...(refs !== undefined ? { evidenceRefs: refs } : {}),
+      });
     }
   }
 
@@ -719,7 +829,7 @@ export function buildAndValidateSaveRevisionPayload(
     : undefined;
 
   const candidateBody: Record<string, unknown> = {
-    inputsSchemaVersion: 1,
+    inputsSchemaVersion: 2,
     inputs: {
       marketplace: state.marketplace,
       format: state.format,
@@ -736,7 +846,10 @@ export function buildAndValidateSaveRevisionPayload(
         provenance: state.listPrice.provenance,
         ...(listPriceRefs !== undefined ? { evidenceRefs: listPriceRefs } : {}),
       },
-      ...(unitProductionCostDto !== undefined ? { unitProductionCost: unitProductionCostDto } : {}),
+      ...(platformCostOverrideDto !== undefined
+        ? { platformCostOverride: platformCostOverrideDto }
+        : {}),
+      additionalUnitCosts: additionalUnitCostsDto,
       fixedCosts: fixedCostsDto,
       scenarios: scenariosDto,
     },
