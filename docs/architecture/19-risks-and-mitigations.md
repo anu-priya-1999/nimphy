@@ -13,7 +13,7 @@ Related: [01](01-executive-summary.md), [11](11-security-and-privacy-architectur
 | RISK-003 | Title-level cases are one-off need, no repeat use | M | H | High | Test repeat intent (H-3) before investing in retention features | PO | Open |
 | RISK-004 | Target buyer segment unclear | H | M | High | Resolve OQ-002 via interviews | PO | Open |
 | RISK-005 | Source research register/validation report not found; package may contradict existing decisions; owner-stated predecessor plans (subscriptions, agency tier, free tools) conflict with the current brief | M | M | Medium | Evidence register and conflict table (doc 01 §12), precedence rule (ADR-022), reconcile on approval (ADR-016, OQ-001) | PO/ENG | Open |
-| RISK-006 | Scope creep into excluded features | M | H | High | Exclusion list + ADR amendment rule (doc 02 §6); step scope checks | ENG | Open |
+| RISK-006 | Scope creep into excluded or unscheduled pillar features (`DISCOVER`, `VALIDATE`, `CREATE`, `PRODUCE`, `OPTIMISE`) | M | H | High | Exclusion list + ADR amendment rule (doc 02 §6); step scope checks; `STEP-046`–`STEP-062` remain gated on explicit step authorization ([Product Roadmap](../product-roadmap.md)) | ENG | Open |
 
 ## Technical
 

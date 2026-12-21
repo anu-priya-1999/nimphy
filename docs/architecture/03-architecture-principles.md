@@ -42,6 +42,8 @@ Bounded areas (each is a package/folder with an explicit public `index.ts`):
 | `persistence` | DB access, migrations | `domain` |
 | `web` | UI + route handlers (thin) | all via use-case functions |
 
+- `payments` (and future subscription/entitlement modules) form the shared, cross-cutting **Commercial & Monetisation Layer** across all product pillars (`DISCOVER → VALIDATE → CALCULATE → CREATE → PRODUCE → OPTIMISE`). Product pillars must not implement independent payment systems or couple directly to provider-specific behaviour. The existing `UNDERWRITE` engineering programme (`cases`, `calc-engine`, `rules`) represents the `CALCULATE` pillar.
+
 **Dependency rule:** arrows point inward toward `domain`. `calc-engine` and `domain` must not import from `ai`, `payments`, `persistence`, or any framework. Enforced by lint (import boundaries) and a CI check (doc 22).
 
 ## 4. Separation of concerns

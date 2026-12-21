@@ -9,7 +9,7 @@ The first product capability is the Title Business Case.
 
 See [the architecture documentation](docs/architecture/00-README.md)
 for product scope, architecture and implementation roadmap.
-For the long-term vision, 6-pillar capability framework, and strategic alignment, see [Product Strategy](docs/product-strategy.md).
+For the long-term vision, six-pillar capability framework (`DISCOVER → VALIDATE → CALCULATE → CREATE → PRODUCE → OPTIMISE`), and subscription-first Commercial & Monetisation Layer, see [Product Strategy](docs/product-strategy.md) and [Master Product Roadmap](docs/product-roadmap.md).
 
 ## Requirements
 

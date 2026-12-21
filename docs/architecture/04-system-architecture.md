@@ -4,7 +4,7 @@ Related: [03](03-architecture-principles.md), [05](05-component-responsibilities
 
 ## 1. High-level architecture
 
-A **modular monolith**: one deployable web application (UI + HTTP API) backed by one PostgreSQL database, with pure internal packages for domain logic, calculation, rules, AI orchestration, documents, and payments. External services: PayPal, one AI provider, an identity provider, object storage (optional), error/log tooling.
+A **modular monolith**: one deployable web application (UI + HTTP API) backed by one PostgreSQL database, with pure internal packages for domain logic, calculation, rules, AI orchestration, documents, and payments (`Commercial & Monetisation Layer` — shared across pillars, not a seventh pillar). External services: PayPal (and future India UPI AutoPay PSPs per `ADR-027` `Proposed`), one AI provider, an identity provider, object storage (optional), error/log tooling.
 
 No microservices (ADR-001). No message broker at MVP (ADR-009).
 

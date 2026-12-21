@@ -6,6 +6,8 @@ Owner of: vision and validation framing. Requirements live in [02](02-product-sc
 
 Help independent publishers and self-publishing authors decide, *before* spending money, whether a specific title is worth producing, by turning scattered assumptions into a transparent, reproducible, evidence-labelled financial case.
 
+**Long-term platform direction (owner-approved 2026-12-21):** Nimphy is intended to become a connected publishing intelligence platform structured around six product pillars — **DISCOVER → VALIDATE → CALCULATE → CREATE → PRODUCE → OPTIMISE** — supported by a shared, cross-cutting **Commercial & Monetisation Layer** operating on a **subscription-only** model (`Free`, `Creator`, `Publisher`; one-time purchases prohibited). The existing **UNDERWRITE** engineering programme (`Title Business Case`) represents the **`CALCULATE`** pillar and remains the active MVP wedge. See [Product Strategy](../product-strategy.md) and [Master Product Roadmap](../product-roadmap.md).
+
 ## 2. Problem statement
 
 Title-level go/no-go decisions in small-scale publishing are commonly made with ad-hoc spreadsheets, gut feel, and unlabelled assumptions. *Assumption — not yet validated:* that this causes costly mistakes and that people would pay to improve it. No customer evidence for this exists in the materials available to this package.
@@ -52,9 +54,9 @@ All of the following are **hypotheses to test, not facts**:
 | H-2 | A concierge-delivered dossier proves value before automation | Manually produce dossiers for a few real titles |
 | H-3 | Users need title-level cases repeatedly (not once) | Track repeat intent in interviews |
 | H-4 | Willingness to pay exists at all | Customer interviews + willingness-to-pay tests |
-| H-5 | Agency/team features, subscriptions, or broader publishing workflows are wanted | **No evidence either way.** Excluded from the MVP; revival needs new evidence and an ADR (doc 01 §12, doc 02 §6) |
+| H-5 | Agency/team features, subscriptions, or broader publishing workflows are wanted | **No evidence either way.** Broader pillars (`DISCOVER`, `VALIDATE`, `CREATE`, `PRODUCE`, `OPTIMISE`) are planned in `STEP-046`–`STEP-062`; subscription-only billing (`Free`, `Creator`, `Publisher`) is governed by `ADR-028` (`Accepted`) and `ADR-027` (`Proposed`) (doc 01 §12, doc 02 §6) |
 
-Subscription billing is explicitly excluded from the MVP. Price points are configuration, not constants (doc 06 `price_points`).
+Price points and subscription plans are server-side configuration, not constants (doc 06 `price_points`, `OQ-015`).
 
 ## 8. Validation status
 

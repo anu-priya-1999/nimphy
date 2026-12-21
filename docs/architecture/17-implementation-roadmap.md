@@ -2,7 +2,9 @@
 
 **Governs implementation order.** STEP-001 through STEP-004 have implementations in the repository; formal acceptance and verification status are tracked separately in `docs/DESIGN.md`. Subsequent roadmap steps require explicit repository-owner authorization. The technical roadmap itself remains authoritative. Commands are intended conventions (doc 14) and are verified as each step establishes them.
 
-Related: [02](02-product-scope-and-requirements.md), [12](12-testing-and-ai-evaluation.md), [22](22-definition-of-done.md).
+Related: [02](02-product-scope-and-requirements.md), [12](12-testing-and-ai-evaluation.md), [22](22-definition-of-done.md), [Product Strategy](../product-strategy.md), [Master Product Roadmap](../product-roadmap.md).
+
+> **Product Alignment Note (2026-12-21, `ADR-028` Accepted):** `STEP-001`–`STEP-024` implement the `CALCULATE` core (`UNDERWRITE` engineering programme) and historical payments schema (`ADR-018`). `STEP-025` target scope is revised to **Subscription-First Commercial Foundation** (`Free`, `Creator`, `Publisher`; monthly/annual billing; one-time purchases prohibited). `STEP-026`–`STEP-039` deliver subscription onboarding, policy, multi-provider recurring billing (India UPI AutoPay + International PayPal Subscriptions), shared entitlement/metering enforcement, reconciliation, and retirement of legacy PayPal Orders v2 code. `STEP-040`–`STEP-043` cover data lifecycle, security hardening, observability/restore, and initial release readiness. `STEP-044`–`STEP-067` define the remaining `CALCULATE` enhancements, the `DISCOVER`, `VALIDATE`, `CREATE`, `PRODUCE`, and `OPTIMISE` product programmes, and the final production-readiness & launch gates.
 
 ## Rules for every step
 
@@ -21,10 +23,18 @@ Related: [02](02-product-scope-and-requirements.md), [12](12-testing-and-ai-eval
 | P3 | Product surface (calc flow) | 015–018 |
 | P4 | AI memo | 019–021 |
 | P5 | Dossier export | 022–023 |
-| P6 | Payments | 024–029 |
-| P7 | Data lifecycle, hardening and launch gates | 030–033 |
+| P6 | Legacy one-time payments schema (historical `ADR-018`) | 024 |
+| P6S | Subscription-first commercial foundation, multi-provider recurring billing & legacy retirement (`ADR-028` / `ADR-027`) | 025–039 |
+| P7 | Data lifecycle, security hardening, observability/restore & initial release gate | 040–043 |
+| P8 | `CALCULATE` remaining enhancements (official Rule Packs & production AI) | 044–045 |
+| P9 | `DISCOVER` pillar programme | 046–048 |
+| P10 | `VALIDATE` pillar programme | 049–051 |
+| P11 | `CREATE` pillar programme | 052–055 |
+| P12 | `PRODUCE` pillar programme | 056–059 |
+| P13 | `OPTIMISE` pillar programme | 060–062 |
+| P14 | Production-readiness, compliance & final launch gates | 063–067 |
 
-Optional gate before P6 (recommended): run the concierge validation experiment (OQ-008, H-2). P0–P5 are useful even if billing is deferred. **0.3.0 changes:** capture became its own step (026), webhooks moved to 027, export gating 028, reconciliation 029, deletion lifecycle 030 (previously inside hardening), hardening/observability/release became 031–033; `audit_log` moved into STEP-010 and the checkout UI now depends on STEP-022.
+Optional gate before P6 (recommended): run the concierge validation experiment (OQ-008, H-2). P0–P5 are useful even if billing is deferred. **0.3.0 changes:** capture became its own step (026), webhooks moved to 027, export gating 028, reconciliation 029, deletion lifecycle 030 (previously inside hardening), hardening/observability/release became 031–033; `audit_log` moved into STEP-010 and the checkout UI now depends on STEP-022. **0.4.0 Subscription-Only Pivot (2026-12-15, `ADR-027`):** `STEP-001`–`STEP-025` remain untouched in numbering and history. The unimplemented one-time Orders v2 drafts (`STEP-026` Canonical capture, `STEP-027` Orders v2 webhooks, `STEP-028` One-time export gating, `STEP-029` One-time reconciliation) are superseded before implementation and replaced by the 14-step subscription-only sequence `STEP-026`–`STEP-039`, with Phase 7 (`Data lifecycle`, `Hardening`, `Observability/restore`, `Release readiness`) slotted at `STEP-040`–`STEP-043`.
 
 ## Steps
 
@@ -138,51 +148,656 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 - **Tests:** transition-table tests, property test over evidence interleavings (doc 08 §10), constraint tests, claim/lease tests under concurrency, lock-order test. **Verify:** `pnpm test:db`. **Exit:** pure logic at 100% branch coverage. **Docs:** 06, 08, DESIGN.md.
 - **Decision gate:** ADR-018 (entitlement scope, refund policy) **Accepted on 2026-12-13** (OQ-007 Closed: per-case `dossier_export`, revoke on refund/reversal/case deletion, `acknowledgePaidLoss = true` required on paid case deletion, `settleCapture`-only grant).
 
-### STEP-025 PayPal port, authentication and order creation (sandbox)
-- **Objective:** create a local order and a PayPal order and return an approval URL.
-- **Scope:** `PayPalPort` (create, read, **capture**, verify-signature) with a fake and a real sandbox adapter; OAuth client-credentials with in-memory token cache; EP-015, EP-016, EP-017; deterministic UUIDv5 request ids (≤ 38 chars); Tx A/Tx B per doc 08 §3.2; checkout UI up to the redirect.
-- **Depends on:** 024, 022 (dossier page hosts checkout), 016. **Files:** `packages/payments/paypal/**`, `apps/web/**/orders/**`.
-- **Acceptance:** local order exists before PayPal is called; no amount accepted from the client; one open order per case; case being deleted cannot receive an order; PayPal facts marked *unverified* in doc 08 §0 are confirmed against the sandbox and doc 08 updated.
-- **Tests:** fake-port tests, request-id length/determinism, creation failure ⇒ `FAILED`, concurrent create (idempotency key), manual sandbox run. **Exit:** sandbox approval URL works. **Docs:** 08 (§0 verification table), 10, DESIGN.md.
+### STEP-025 Subscription-First Commercial Foundation (Revised Target Scope)
+- **Step ID and title:** `STEP-025` — Subscription-First Commercial Foundation
+- **Programme/pillar:** Commercial & Monetisation Layer (Cross-Cutting)
+- **Status and release gate:** **Target Scope Revised (`ADR-028`, 2026-12-21) — Pending Implementation (Awaiting Authorization).** *(Historical Note: An earlier unapproved PayPal Orders v2 one-time checkout implementation exists in the working tree/history; it is classified as legacy code requiring reconciliation/retirement in `STEP-029` and `STEP-038`, and must **not** be treated as completed `STEP-025`.)*
+- **Customer problem and expected outcome:** Customers need transparent, provider-independent subscription plans (`Free`, `Creator`, `Publisher`) with meaningful `Free` access to `CALCULATE` and clear entitlement boundaries, without one-time per-dossier friction.
+- **Objective:** Establish the core subscription-first commercial domain, three-plan catalogue, shared entitlement/access architecture, and secure provider abstraction before regional PSP integrations.
+- **Scope:**
+  - Three-plan catalogue (`Free`, `Creator`, `Publisher`) with monthly and annual billing definitions for paid plans (`Creator`, `Publisher`) — exact prices and quotas left as server-authoritative configuration (`OQ-015`).
+  - Subscription domain contracts & provider-independent subscription records in `@nimphy/payments` (pure TypeScript depending only on `@nimphy/domain`).
+  - Shared entitlement and plan-access architecture (`EntitlementResolver` / capability grants) decoupling all six pillars from billing providers.
+  - Subscription lifecycle foundations & secure provider abstraction (`SubscriptionProviderPort` + deterministic fake adapters).
+  - Application-level billing boundaries & subscription-aware customer access (enforcing `Free` calculation limits and paid capability gates server-side).
+- **Explicit non-goals:** Live India UPI AutoPay or International PayPal Subscriptions HTTP integrations (`STEP-030`, `STEP-031`), production webhooks (`STEP-033`), inventing prices/quotas (`STEP-027`), or introducing any one-time purchase / pay-per-export products (`ADR-028`).
+- **Dependencies:** `024`, `022`, `016`, `ADR-028`.
+- **Architecture and ADR references:** `doc 03`, `doc 05` (`M-07`), `doc 08` (§12–§16), `ADR-027` (`Proposed`), `ADR-028` (`Accepted`).
+- **Domain and data considerations:** Provider-independent `PlanTier` (`free`, `creator`, `publisher`), `BillingInterval` (`monthly`, `annual`), `SubscriptionStatus`, and `EntitlementGrant` types; money in integer minor units + ISO-4217 currency (`ADR-005`).
+- **Security and privacy requirements:** Server-authoritative plan/quota enforcement (`P-05`, `P-06`); zero client-trusted entitlement flags (`INV-13`); no secrets in client bundles.
+- **AI and evidence requirements:** Hooks for metering AI memo usage against plan allowances (`P-08`) without coupling `@nimphy/ai` to `@nimphy/payments`.
+- **API and frontend scope:** Server-authoritative plan catalogue endpoint (`GET /api/v1/plans`), subscription-aware entitlement status endpoint, and plan-aware UI gating (`Free` vs `Creator` vs `Publisher`).
+- **Tests:** Unit tests for three-plan catalogue, entitlement resolution, quota enforcement, and subscription lifecycle foundations; integration & regression tests verifying zero one-time checkout assumptions.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `docs/DESIGN.md`, `doc 05`, `doc 07`, `doc 08`, `prompts/step-25.md`, `learning/{implementation,interviews,notes}/step-25-*`.
+- **Acceptance criteria:** All six pillars can query one shared entitlement system; `Free`, `Creator`, and `Publisher` plans are represented server-side with monthly/annual paid intervals; zero provider-specific billing logic leaks into product modules.
+- **Definition of done:** `doc 22` §§1–5, 7–9, 11–12 satisfied; `pnpm typecheck`, `pnpm lint`, `pnpm arch:check`, `pnpm test` green.
 
-### STEP-026 Canonical capture (EP-023) and `settleCapture`
-- **Objective:** one controlled capture path that can grant an entitlement exactly once.
-- **Scope:** `captureOrder` (read PayPal → validate → compare-and-set `CAPTURE_REQUESTED` → single capture call → settle), `resolveCapture`, `settleCapture` wired to the database (S1 and S3 evidence), return page (`/checkout/return` calls EP-023 once, then polls EP-017), stale-lease re-entry, `ERR-PAY-003/004/005`.
-- **Depends on:** 025. **Files:** `packages/payments/**`, `apps/web/app/checkout/return/**`.
-- **Acceptance:** doc 08 §3.2 answers 1–12 hold; entitlement is granted in the same transaction that sets `COMPLETED`; ambiguous outcomes never trigger a blind second capture; `PayPalPort.captureOrder` is referenced by one use-case only.
-- **Tests:** doc 08 §10 capture list (double concurrent capture ⇒ one PayPal call; timeout-then-resolve; `PENDING`; mismatch; unapproved ⇒ `ERR-PAY-005`; tampered redirect), structural single-capture-path test, sandbox end-to-end. **Exit:** sandbox purchase reaches `COMPLETED` with one entitlement. **Docs:** 07, 08, 10, DESIGN.md.
+---
 
-### STEP-027 Webhook intake and retry-safe processing (EP-020)
-- **Objective:** verified, persisted, retry-safe webhook processing.
-- **Scope:** raw-body capture and size cap; signature verification before storage; Tx P persist; duplicate handling by `processing_status`; claim/lease; Tx X (case → order → event lock order); Tx F failure recording; event-type handling table (doc 08 §5.8) including order mapping fallbacks and `PAYMENT.CAPTURE.DECLINED`; sweeper entry point; operator `requeue`/`dismiss`; real sandbox payload fixtures.
-- **Depends on:** 026, 014. **Files:** `packages/payments/webhooks/**`, `apps/web/app/api/v1/webhooks/**`, `fixtures/paypal/**`.
-- **Acceptance:** doc 08 §5.12 scenarios 1–15 behave as tabled; duplicate-after-failed-first-attempt is processed, not dropped; no verified event is silently lost; unverified requests leave no row; the field locations marked *unverified* in doc 08 §0 are confirmed from real payloads.
-- **Tests:** doc 08 §10 webhook list and doc 12 §7 in full (forged, duplicate after failure, concurrent, crash between persist and process, rollback atomicity, poison event, unmappable capture, mismatch, out-of-order, verification outage ⇒ 503). **Verify:** replay script that fires one stored event N times in parallel `[UNVERIFIED]`. **Exit:** all scenarios green in CI. **Docs:** 07, 08, 11, 12, DESIGN.md.
+### Superseded One-Time Drafts (Not Implemented)
+The prior unimplemented Phase 6 drafts (`STEP-026` Canonical capture `EP-023`, `STEP-027` Orders v2 webhook inbox, `STEP-028` One-time export gating, `STEP-029` One-time reconciliation) are **superseded** by `ADR-027` (2026-12-15) and replaced by `STEP-026`–`STEP-039` below.
 
-### STEP-028 Export gating
-- **Scope:** EP-018/019; entitlement enforced on every download; export UI; revoked and refunded states.
-- **Depends on:** 022, 023, 026. **Tests:** 402 without entitlement; revoked entitlement; paid content absent from preview. **Docs:** 07, DESIGN.md.
+**STEP-025 Component Disposition across `STEP-026`–`STEP-039`:**
+- **Provider-Neutral Infrastructure (Extracted in `STEP-029`):** `PaymentError` base + `PaymentConfigError` + `redactString`, pure `computeUuidV5` (`packages/payments/src/paypal/uuidv5.ts`), generic `fetchWithTimeout` helper, `webhook-backoff.ts`, and `payment-event-claim.ts` (`FOR UPDATE SKIP LOCKED` inbox pattern).
+- **PayPal-Specific Infrastructure (Retained in PayPal module, not forced onto UPI AutoPay PSPs):** `PayPalAuthError`/`PayPalUnavailableError`/`PayPalRequestRejectedError`/`PayPalResponseInvalidError`, `NIMPHY_PAYPAL_REQUEST_NAMESPACE`/`PAYPAL_REQUEST_ID_MAX_LENGTH`/`derivePayPal*RequestId`, `PayPalSandboxAdapter` OAuth2 single-flight token cache + 401 refresh-and-retry + `sanitizePayPalErrorMetadata`, and `verifyWebhookSignature` (`/v1/notifications/verify-webhook-signature`).
+- **Legacy-Only (Preserved):** `orders`, `price_points`, `entitlements` (per-case), `order-state-machine.ts`, `settle-capture.ts`, `PgOrderRepository`, Orders v2 `createOrder`/`getOrder`/`captureOrder`.
+- **Retired in `STEP-038`:** `EP-015`, `EP-016`, `DossierCheckoutPanel` (while keeping historical order/entitlement read access and prohibiting newly marketing one-time checkout after cutover).
 
-### STEP-029 Reconciliation, expiry, refunds/reversals and payment monitoring
-- **Objective:** close every recovery path and make stuck payments visible.
-- **Scope:** reconciliation job (S3 reads, never captures); order expiry including read-only `CAPTURE_REQUESTED → EXPIRED`; refund/reversal handling per the decided policy; monitoring queries and alerts of doc 08 §5.11 (oldest unprocessed event, high attempts, terminal/rejected events, stuck captures, the two entitlement invariants); `FAILED_TERMINAL` runbook.
-- **Depends on:** 027. **Decision gate:** OQ-007 / ADR-018 **Accepted on 2026-12-13**.
-- **Tests:** missed-event recovery, abandoned approval, crash after capture before settlement, seeded stuck cases and invariant violations. **Exit:** invariants checked in CI against seeded data. **Docs:** 08, 13, 15, DESIGN.md.
+---
 
-### STEP-030 Data lifecycle: two-phase deletion, purge, redaction, ledger
-- **Objective:** deletion that respects the database model (doc 06 §8, ADR-021).
-- **Scope:** `lifecycle` module; case and account deletion (phase 1 and resumable phase 2 purge, sweeper entry point); refusal codes; extending/generalizing stored-file deletion before row deletion (building on STEP-023's durable, retryable dossier artifact deletion); `raw_body` redaction for final events; identity deletion via the auth adapter; tombstone vs row removal; deletion ledger writer; EP-005/EP-021 completed; `/account` UI.
-- **Depends on:** 012, 023, 024, 026, 011. **Decision gates:** ADR-011 (identity deletion), ADR-013 (stored files), legal retention (OQ-011) for any age-based redaction (that job stays disabled until decided).
+### STEP-026 Provider onboarding and eligibility confirmation (External Gate)
+- **Objective & Scope:** **Provider-onboarding and eligibility gate (not an application-code implementation step).** Complete external merchant KYC/onboarding and confirm live API eligibility for India UPI AutoPay (evaluating **Cashfree** vs **Razorpay** for individual-operated business under RBI's April 21, 2026 Digital Payments – E-Mandate Framework) and International **PayPal Subscriptions** (India-based individual-operated business, INR non-support, RBI Purpose Code, FIRA/FIRC, BN-code/partner approval check).
+- **External Owner Actions Required Before `STEP-030` & `STEP-031`:**
+  - *Before `STEP-030` (India UPI AutoPay):* Complete individual/sole-proprietor KYC with the chosen PSP; publish required live website policy pages (pricing, Terms, Privacy, Refund/Cancellation Policy, contact details); obtain written/sandbox confirmation of merchant-account enablement, mandate-registration conditions, mandate-auth QR support (if desired), and exact retry policy (confirming Cashfree's default API policy of up to three retries for eligible temporary failures vs its broader marketing claim of up to nine retries—without hard-coding nine retries—or Razorpay smart-retry settings).
+  - *Before `STEP-031` (PayPal Subscriptions):* Complete PayPal India Business KYC; obtain explicit confirmation of Subscriptions API / underwriting eligibility for an individual-operated Indian business, RBI Purpose Code, and any BN-code requirement—or record an explicit deferral/fallback decision.
+- **Explicit Non-Goals:** Writing application payment code, database migrations, inventing merchant rates/approvals, or storing live credentials in the repo.
+- **Dependencies:** `025`, `ADR-027`.
+- **Exact Acceptance Criteria:** Written provider-eligibility matrix signed off by owner; India PSP selected (Cashfree or Razorpay) with UPI AutoPay mandate capability confirmed in writing/sandbox; PayPal Subscriptions eligibility either confirmed or international subscription sales explicitly deferred to a later gate/alternative PSP.
+- **Required Tests:** Manual sandbox credential smoke test (OAuth / API key) outside repo; no automated code tests required.
+- **Documentation & Learning Deliverables:** Update doc 08 §14, `OQ-018`, `docs/DESIGN.md`, `prompts/step-026.md`, `learning/{implementation,interviews,notes}/step-026-provider-onboarding.md`.
+
+### STEP-027 Final subscription product and entitlement policy
+- **Objective & Scope:** Ratify all unresolved owner decisions in `OQ-015`–`OQ-017`: free vs paid plan tiers, monthly/annual pricing & currency matrix, usage limits/quotas, cross-case dossier export scope, trial policy, UTC billing-period boundaries, retry/grace-period durations, cancellation timing, upgrade/downgrade proration, refund policy, account-deletion interaction, and historical one-time purchaser treatment.
+- **Explicit Non-Goals:** Implementing billing code or guessing prices/quotas/tax rates.
+- **Dependencies:** `026`, `ADR-027`.
+- **Exact Acceptance Criteria:** `OQ-015`, `OQ-016`, `OQ-017` closed with explicit owner sign-off; `ADR-027` updated to `Accepted`; `price_points`/plan catalog requirements specified.
+- **Required Tests:** `pnpm docs:check` passes; policy consistency review against `ADR-018` and `ADR-021`.
+- **Documentation & Learning Deliverables:** Update doc 02, doc 08 §16, `ADR-027`, `docs/DESIGN.md`, `prompts/step-027.md`, `learning/{implementation,interviews,notes}/step-027-subscription-policy.md`.
+
+### STEP-028 Subscription domain and persistence model
+- **Objective & Scope:** Implement pure subscription, recurring-payment, and settlement state machines in `@nimphy/payments` (zero I/O, depending only on `@nimphy/domain`) and Migration `008_subscriptions_schema.sql` (`subscription_plans`, `subscriptions`, `recurring_payments`, `subscription_entitlements`, `settlement_records`, generalized `webhook_events` or provider-scoped inbox) without modifying historical `orders`/`entitlements` semantics.
+- **Explicit Non-Goals:** Calling live PSP APIs, building checkout UI, or altering historical `007_payments_schema.sql` rows.
+- **Dependencies:** `024`, `027`.
+- **Exact Acceptance Criteria:** All three independent state machines (Subscription, Recurring Payment, Merchant Settlement) enforced in pure TypeScript + DB `CHECK`/constraints; least-privilege `nimphy_app`/`nimphy_purge` grants applied; `RESTRICT`/`SET NULL` deletion links verified.
+- **Required Tests:** 100% branch coverage on pure subscription/payment/settlement state machines; `pnpm test:db` migration, constraint, immutability, and concurrency tests.
+- **Documentation & Learning Deliverables:** Update doc 06, doc 08, `docs/DESIGN.md`, `prompts/step-028.md`, `learning/{implementation,interviews,notes}/step-028-subscription-domain-schema.md`.
+
+### STEP-029 Reusable provider contracts and fake adapters
+- **Objective & Scope:** Extract genuinely provider-neutral utilities (`PaymentError` base + `PaymentConfigError` + `redactString`, generic `computeUuidV5` utility, generic `fetchWithTimeout` helper, `webhook-backoff.ts`) while keeping PayPal-specific protocol details (OAuth2 single-flight cache, `/v1/notifications/verify-webhook-signature`, `NIMPHY_PAYPAL_REQUEST_NAMESPACE` / `PayPal-Request-Id` derivation, and PayPal error mapping) isolated in the PayPal module. Define shared provider interfaces/contracts (`SubscriptionProviderPort` for `createPlan`, `createSubscription`, `getSubscription`, `pauseSubscription`, `resumeSubscription`, `cancelSubscription`, `verifyWebhookSignature`, `fetchSettlementReport`) without forcing heterogeneous provider protocols into one implementation, plus deterministic `FakeSubscriptionProviderAdapter`s for India UPI AutoPay and PayPal Subscriptions.
+- **Explicit Non-Goals:** Live PSP HTTP calls, UI components, or retiring `EP-016` yet.
+- **Dependencies:** `025`, `028`.
+- **Exact Acceptance Criteria:** `@nimphy/payments` remains strictly dependent on `@nimphy/domain` only; fake adapters support idempotent replays, mandate revocation, payment failure, and settlement lag simulation.
+- **Required Tests:** Unit tests for port contracts, UUIDv5 key derivation, error redaction, and fake adapter state/failure modes.
+- **Documentation & Learning Deliverables:** Update doc 05, doc 08 §12, `docs/DESIGN.md`, `prompts/step-029.md`, `learning/{implementation,interviews,notes}/step-029-provider-contracts.md`.
+
+### STEP-030 Indian UPI AutoPay integration
+- **Objective & Scope:** Implement server-side UPI AutoPay adapter (Cashfree or Razorpay per `STEP-026`) behind `SubscriptionProviderPort` for monthly/annual INR plans, mandate creation/authorization, pre-debit notification tracking, pause/resume/cancel, and raw-body HMAC webhook signature verification (`x-webhook-signature` or `X-Razorpay-Signature`).
+- **Explicit Non-Goals:** Static UPI QR or manual one-time UPI payments; PayPal Subscriptions logic.
+- **Dependencies:** `026`, `029`.
+- **Exact Acceptance Criteria:** Mandate authorization flow (hosted/intent/dynamic-QR only if explicitly supported by chosen PSP) works end-to-end in PSP sandbox; fail-closed config; zero secrets in logs.
+- **Required Tests:** Adapter unit tests (mocked HTTP, timeouts, 4xx/5xx, signature verification) + manual PSP sandbox verification.
+- **Documentation & Learning Deliverables:** Update doc 08 §14.1–§14.2, `docs/DESIGN.md`, `prompts/step-030.md`, `learning/{implementation,interviews,notes}/step-030-india-upi-autopay.md`.
+
+### STEP-031 International PayPal Subscriptions integration (conditional on approval)
+- **Objective & Scope:** Implement `PayPalSubscriptionsAdapter` reusing extracted `STEP-025` OAuth2 single-flight client, `fetchWithTimeout`, and `verifyWebhookSignature` for `/v1/catalogs/products`, `/v1/billing/plans` (monthly/annual foreign currency), `/v1/billing/subscriptions`, and `BILLING.SUBSCRIPTION.*` / `PAYMENT.SALE.*` webhooks. **Gated on `STEP-026` PayPal India approval.**
+- **Explicit Non-Goals:** Supporting INR on PayPal Subscriptions; touching legacy Orders v2 `createOrder`/`captureOrder`.
+- **Dependencies:** `026` (approval gate), `029`.
+- **Exact Acceptance Criteria:** Subscription creation, activation, suspension, cancellation, and renewal sale events work in PayPal Sandbox; INR rejected fail-closed; if `STEP-026` rejected PayPal India Subscriptions, this step is formally skipped/replaced via an ADR for the approved alternative.
+- **Required Tests:** Adapter unit tests + PayPal Sandbox integration verification with captured fixture payloads.
+- **Documentation & Learning Deliverables:** Update doc 08 §14.3, `docs/DESIGN.md`, `prompts/step-031.md`, `learning/{implementation,interviews,notes}/step-031-paypal-subscriptions.md`.
+
+### STEP-032 Checkout and mandate-authorisation UX
+- **Objective & Scope:** Build server-authoritative subscription checkout endpoints (`GET /api/v1/plans`, `POST /api/v1/subscriptions`, `GET /api/v1/subscriptions/[id]`) and frontend plan-selection + mandate-authorization UX (India UPI AutoPay & International PayPal Subscriptions) with clear illustrative disclaimers and "confirming authorization" polling.
+- **Explicit Non-Goals:** Granting entitlements on browser redirect; hardcoding prices in UI; deleting legacy `DossierCheckoutPanel` yet (kept until `STEP-038` cutover).
+- **Dependencies:** `030`, (`031` if approved).
+- **Exact Acceptance Criteria:** Browser never supplies price/plan terms; redirect params carry zero authority; WCAG 2.2 AA (`axe-core`) passes on new checkout UI.
+- **Required Tests:** API contract + authz + idempotency tests; React component + `axe-core` tests; Playwright checkout flow against fake adapters.
+- **Documentation & Learning Deliverables:** Update doc 07, doc 10, `docs/DESIGN.md`, `prompts/step-032.md`, `learning/{implementation,interviews,notes}/step-032-subscription-checkout-ux.md`.
+
+### STEP-033 Webhook verification and idempotent recurring-event processing
+- **Objective & Scope:** Build unified, fail-closed webhook intake endpoints (`/api/v1/webhooks/upi-autopay`, `/api/v1/webhooks/paypal-subscriptions`) reusing the `payment_events` persist-then-process inbox (`Tx P` → `claim` → `Tx X` → `Tx F`) and `FOR UPDATE SKIP LOCKED` sweeper for `BILLING.SUBSCRIPTION.*`, `PAYMENT.SALE.*`, and Cashfree/Razorpay subscription/payment events.
+- **Explicit Non-Goals:** Accepting unverified payloads; trusting settlement status for user access.
+- **Dependencies:** `028`, `030`, (`031` if approved).
+- **Exact Acceptance Criteria:** Invalid signatures return `400` with no DB row; verification outage returns `503`; duplicate-after-failure processes cleanly; unmappable payment events reach `FAILED_TERMINAL` with alert, never `IGNORED`.
+- **Required Tests:** Full doc 08 §10 webhook matrix adapted for recurring events (forged, duplicate-after-failure, concurrent, crash, rollback, poison event, out-of-order, real sandbox fixtures).
+- **Documentation & Learning Deliverables:** Update doc 07, doc 08, `docs/DESIGN.md`, `prompts/step-033.md`, `learning/{implementation,interviews,notes}/step-033-recurring-webhooks.md`.
+
+### STEP-034 Renewal scheduling, retries and grace periods
+- **Objective & Scope:** Implement server-side renewal-state transitions (`ACTIVE → RENEWAL_DUE → PAST_DUE → RETRY_PENDING → GRACE_PERIOD → EXPIRED`), PSP state-sync polling (S3 read equivalent for subscriptions), and dunning/update-mandate UX per `STEP-027` policy.
+- **Explicit Non-Goals:** Blindly charging users without PSP mandate/subscription state verification.
+- **Dependencies:** `027`, `033`.
+- **Exact Acceptance Criteria:** Grace-period expiry, retry exhaustion, and late-payment recovery transitions match `STEP-027` policy deterministically.
+- **Required Tests:** Time-controlled state-machine & sweeper integration tests (no `Date.now()` in unit tests); dunning UI tests.
+- **Documentation & Learning Deliverables:** Update doc 08, doc 15, `docs/DESIGN.md`, `prompts/step-034.md`, `learning/{implementation,interviews,notes}/step-034-renewals-retries-grace.md`.
+
+### STEP-035 Shared entitlement & usage-metering enforcement
+- **Objective & Scope:** Enforce `Free` calculation limits, `Creator` / `Publisher` subscription entitlements, and `EP-018`/`EP-019` dossier export gating (PDF/Markdown) through the single shared entitlement & metering system (`STEP-025`, `STEP-027`, `STEP-028`), ensuring product pillars contain zero provider-specific billing logic.
+- **Explicit Non-Goals:** Allowing free preview (`EP-013`) to leak paid content; introducing one-time per-case or pay-per-export purchases (`ADR-028`).
+- **Dependencies:** `022`, `023`, `025`, `027`, `033`, `034`.
+- **Exact Acceptance Criteria:** `402/403` returned without active subscription entitlement or when `Free` calculation quota is exceeded; revoked/expired subscriptions blocked immediately on next gated action; non-owners receive `404`.
+- **Required Tests:** Entitlement & quota authz matrix (`Free` within/over limit, `Creator`, `Publisher`, grace-period, expired/revoked, non-owner `404`).
+- **Documentation & Learning Deliverables:** Update doc 07, doc 10, `docs/DESIGN.md`, `prompts/step-035.md`, `learning/{implementation,interviews,notes}/step-035-subscription-entitlement-gating.md`.
+
+### STEP-036 Cancellation, upgrades, downgrades and refunds
+- **Objective & Scope:** Implement self-serve subscription cancellation (`CANCELLED_AT_PERIOD_END` or immediate per `STEP-027`), plan changes (upgrade/downgrade per `STEP-027`), and verified refund/reversal handling (`SUCCESSFUL → REFUNDED | REVERSED`, revoking subscription access per policy).
+- **Explicit Non-Goals:** Automated self-serve refunds if `STEP-027` forbids them; altering historical `ADR-018` order refund logic.
+- **Dependencies:** `027`, `032`, `033`, `035`.
+- **Exact Acceptance Criteria:** Cancelled-at-period-end users retain access until `current_period_end` then transition to `EXPIRED`; customer-initiated UPI mandate revocation in external UPI app syncs cleanly via webhook/read.
+- **Required Tests:** Cancellation, external mandate revocation, plan-change, and refund/reversal revocation integration tests.
+- **Documentation & Learning Deliverables:** Update doc 07, doc 08, doc 10, `docs/DESIGN.md`, `prompts/step-036.md`, `learning/{implementation,interviews,notes}/step-036-cancellations-plan-changes-refunds.md`.
+
+### STEP-037 Settlement tracking and financial reconciliation
+- **Objective & Scope:** Implement `settlement_records` ingestion and reconciliation job (gross amount/currency, provider fees/deductions, FX conversion, net settlement amount, payment/payout references, expected/actual bank dates, `reconciliation_diff_minor`), plus invariant monitoring alerts (active entitlement without valid subscription/payment; stuck renewals; terminal webhooks).
+- **Explicit Non-Goals:** Coupling user access to bank settlement status; promising fixed settlement SLAs.
+- **Dependencies:** `028`, `033`, `034`.
+- **Exact Acceptance Criteria:** Settlement discrepancies (`RECONCILED_OR_DISCREPANT`) and `SETTLEMENT_DELAYED_OR_HELD` / `SETTLEMENT_FAILED` states surface in operator reporting without affecting active subscriber access; export/FIRA reference fields tracked for PayPal India.
+- **Required Tests:** Reconciliation job tests with seeded fee/FX/payout discrepancies and invariant-violation alerts.
+- **Documentation & Learning Deliverables:** Update doc 08 §15.4, doc 13, doc 15, `docs/DESIGN.md`, `prompts/step-037.md`, `learning/{implementation,interviews,notes}/step-037-settlement-reconciliation.md`.
+
+### STEP-038 Reconciliation and retirement of legacy one-time PayPal Orders v2 checkout
+- **Objective & Scope:** Retire and remove customer-facing legacy one-time dossier checkout (`DossierCheckoutPanel`, `EP-016` order creation, `EP-015` one-time price points), replacing any upsell with `Creator`/`Publisher` subscription CTAs, while ensuring any historical `orders`/`payment_events` audit rows remain read-only/reconciliation-safe and zero one-time customer-payment products remain (`ADR-028`).
+- **Explicit Non-Goals:** Deleting `007_payments_schema.sql` audit tables or breaking `ADR-021` financial-ledger integrity.
+- **Dependencies:** `032`, `035`, `ADR-028`.
+- **Exact Acceptance Criteria:** `POST /api/v1/cases/[caseId]/orders` disabled/retired (`410 Gone` or removed); zero customer-facing one-time checkout or pay-per-export CTAs exist; any open `APPROVAL_PENDING`/`APPROVED`/`CAPTURE_REQUESTED` legacy orders are inspected via read-only `getOrder` reconciliation before expiry.
+- **Required Tests:** Regression tests confirming zero new one-time orders can be created and historical audit records remain queryable.
+- **Documentation & Learning Deliverables:** Update doc 07, doc 10, `docs/DESIGN.md`, `prompts/step-038.md`, `learning/{implementation,interviews,notes}/step-038-retire-onetime-checkout.md`.
+
+### STEP-039 Sandbox, end-to-end, failure-recovery and production-readiness tests
+- **Objective & Scope:** Execute comprehensive end-to-end test suite across India UPI AutoPay sandbox and International PayPal Subscriptions sandbox (or deferred gate), including webhook replay storms, crash recovery, mandate revocation, renewal retries, settlement reconciliation, and legacy one-time coexistence.
+- **Explicit Non-Goals:** Deploying to production or enabling live real-money mode without owner sign-off (`STEP-043`).
+- **Dependencies:** `030`–`038`.
+- **Exact Acceptance Criteria:** All automated E2E, failure-recovery, DB, and boundary suites green; recorded sandbox payload fixtures committed (scrubbed of secrets/PII).
+- **Required Tests:** Playwright E2E, concurrent webhook replay stress test, crash/recovery matrix, and sandbox verification log.
+- **Documentation & Learning Deliverables:** Update doc 12, `docs/DESIGN.md`, `prompts/step-039.md`, `learning/{implementation,interviews,notes}/step-039-subscription-e2e-readiness.md`.
+
+### STEP-040 Data lifecycle: two-phase deletion, purge, redaction, ledger
+- **Objective:** deletion that respects the database model (doc 06 §8, ADR-021) for both historical one-time orders and active/cancelled subscriptions.
+- **Scope:** `lifecycle` module; case and account deletion (phase 1 and resumable phase 2 purge, sweeper entry point); cancelling active PSP subscriptions/mandates on account deletion; refusal codes; extending/generalizing stored-file deletion before row deletion (building on STEP-023's durable, retryable dossier artifact deletion); `raw_body` redaction for final events; identity deletion via the auth adapter; tombstone vs row removal; deletion ledger writer; EP-005/EP-021 completed; `/account` UI.
+- **Depends on:** 012, 023, 024, 028, 036, 011. **Decision gates:** ADR-011 (identity deletion), ADR-013 (stored files), legal retention (OQ-011) for any age-based redaction (that job stays disabled until decided).
 - **Tests:** the deletion suite in doc 12 §5 (atomic phase 1, in-flight refusal, FK validity after purge, resumable purge after injected failures, tombstone integrity, no resurrection after restore plus ledger replay). **Exit:** account deletion leaves only the minimised records of doc 06 §8.4. **Docs:** 06, 07, 11, DESIGN.md.
 
-### STEP-031 Security and privacy hardening
-- **Scope:** CSP, rate limits (incl. EP-023), dependency/secret scanning, data export (FR-022 export half), review against doc 11 (TH-01…TH-22). **Depends on:** all prior. **Tests:** security suite. **Docs:** 11.
+### STEP-041 Security and privacy hardening
+- **Scope:** CSP, rate limits (incl. subscription checkout & webhook endpoints), dependency/secret scanning, data export (FR-022 export half), review against doc 11 (TH-01…TH-22). **Depends on:** all prior. **Tests:** security suite. **Docs:** 11.
 
-### STEP-032 Observability, backups, and restore drill
-- **Scope:** alerts and dashboards, backup verification, **restore drill including deletion-ledger replay**. **Depends on:** 030, 031. **Exit:** documented successful restore with no deleted data resurrected. **Docs:** 13, 15.
+### STEP-042 Observability, backups, and restore drill
+- **Scope:** alerts and dashboards, backup verification, **restore drill including deletion-ledger replay**. **Depends on:** 040, 041. **Exit:** documented successful restore with no deleted data resurrected. **Docs:** 13, 15.
 
-### STEP-033 Release readiness
-- **Scope:** run doc 22 release criteria; legal items resolved or explicitly accepted; sandbox E2E; go/no-go record. **Exit:** owner sign-off before PayPal live mode. **Docs:** all.
+### STEP-043 Initial CALCULATE MVP & billing release readiness gate
+- **Scope:** run doc 22 §14 release criteria for the `CALCULATE` MVP and subscription billing; legal/tax items (`OQ-009`, `OQ-011`) and provider approvals resolved or explicitly accepted; sandbox E2E; go/no-go record. **Exit:** owner sign-off before live billing mode. **Docs:** all.
+
+---
+
+## Remaining CALCULATE Enhancements (`STEP-044`–`STEP-045`)
+
+### STEP-044 Official marketplace Rule Pack sourcing, ingestion & freshness governance
+- **Step ID and title:** `STEP-044` — Official Marketplace Rule Pack Sourcing, Ingestion & Freshness Governance
+- **Programme/pillar:** `CALCULATE` (`UNDERWRITE` programme)
+- **Customer problem and expected outcome:** Publishers cannot rely on synthetic `TEST_*` packs for real decisions; they need dated, officially sourced marketplace royalty and print-cost Rule Packs.
+- **Objective:** Source, verify, and publish official dated Rule Packs (`OQ-006`) and enforce production quarantine of synthetic `TEST_*` packs.
+- **Scope:** Official Rule Pack authoring/verification for MVP marketplaces/formats (`OQ-005`), operator publishing workflow (`ADR-026`), effective-date/expiry warnings, and production `TEST_*` rejection guard.
+- **Explicit non-goals:** Scraping undocumented retailer pages or changing `@nimphy/calc-engine` math formulas.
+- **Dependencies:** `013`, `043`, `OQ-005`, `OQ-006`.
+- **Architecture and ADR references:** `doc 05` (`M-03`), `doc 06` (`rule_packs`), `ADR-006`, `ADR-026`, `RISK-011`.
+- **Domain and data considerations:** Immutable `rule_packs` rows with `source_ref`, `source_retrieved_at`, `effective_from`, `effective_to`, and RFC 8785 `content_hash`.
+- **Security and privacy requirements:** Least-privilege `nimphy_operator` / `nimphy_rule_publisher` execution (`ADR-026`); zero unverified rule mutation.
+- **AI and evidence requirements:** Rule Pack `source_ref` and `version` surface verbatim in `@nimphy/ai` context and `@nimphy/documents` dossiers.
+- **API and frontend scope:** `EP-014` metadata display, `RulePackChip` freshness/expiry warnings.
+- **Tests:** Schema validation, date-boundary selection, `TEST_*` production-block regression test, golden parity tests for real packs.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `docs/DESIGN.md`, `OQ-005`, `OQ-006`, `prompts/step-044.md`, `learning/{implementation,interviews,notes}/step-044-official-rule-packs.md`.
+- **Acceptance criteria:** All production MVP marketplaces use verified official Rule Packs; `TEST_*` packs blocked in production.
+- **Definition of done:** `doc 22` §§1–4, 8, 12, 14(4) satisfied.
+- **Status and release gate:** **Planned — Gated on `OQ-005` & `OQ-006` owner sign-off.**
+
+### STEP-045 Production AI provider evaluation, selection & live memo activation
+- **Step ID and title:** `STEP-045` — Production AI Provider Evaluation, Selection & Live Memo Activation
+- **Programme/pillar:** `CALCULATE` (`UNDERWRITE` programme)
+- **Customer problem and expected outcome:** Users need live, trustworthy AI-narrated business-case memos grounded strictly in deterministic calculations.
+- **Objective:** Evaluate candidate production LLM providers against `MEMO_EVAL_CORPUS`, ratify `ADR-017`, and enable gated production memo generation.
+- **Scope:** Vendor evaluation report (grounding pass-rate, latency, cost, zero-retention terms), production `LlmPort` adapter, per-tier AI usage metering integration (`STEP-035`), kill switch.
+- **Explicit non-goals:** Allowing AI to compute or alter numbers (`P-01`), sending PII/secrets to LLM (`doc 09 §9`).
+- **Dependencies:** `021`, `035`, `ADR-017`.
+- **Architecture and ADR references:** `doc 09`, `doc 12 §9`, `doc 16`, `ADR-007`, `ADR-017` (`OPEN`).
+- **Domain and data considerations:** Record `model_id` and `prompt_version` on `memos`; content-free `ai_invocations` telemetry.
+- **Security and privacy requirements:** Legal/privacy review of provider data-retention terms (`RISK-020`); prompt-injection fail-closed validator.
+- **AI and evidence requirements:** 100% number-token grounding pass-rate on `MEMO_EVAL_CORPUS` (`doc 09 §7`).
+- **API and frontend scope:** Enable `EP-011` / `MemoView` in production behind feature flag and subscription/quota check.
+- **Tests:** `pnpm eval:ai`, live-sandbox/provider adapter contract tests, timeout/retry/budget-exceeded tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `ADR-017`, `doc 09`, `doc 16`, `docs/DESIGN.md`, `prompts/step-045.md`, `learning/{implementation,interviews,notes}/step-045-production-ai-provider.md`.
+- **Acceptance criteria:** `ADR-017` accepted; `MEMO_EVAL_CORPUS` passes 100%; production `FakeLlmAdapter` disabled.
+- **Definition of done:** `doc 22` §§1–5, 8–10, 13 satisfied.
+- **Status and release gate:** **Planned — Gated on `ADR-017` ratification.**
+
+---
+
+## DISCOVER Programme (`STEP-046`–`STEP-048`)
+
+### STEP-046 Discovery workspace, publishing ideas & reader-problem profiles
+- **Step ID and title:** `STEP-046` — Discovery Workspace, Publishing Ideas & Reader-Problem Profiles
+- **Programme/pillar:** `DISCOVER`
+- **Customer problem and expected outcome:** Authors and publishers lack a structured workspace to capture book ideas, reader pain points, and target audience profiles independently of financial spreadsheets.
+- **Objective:** Build the independent `DISCOVER` entry point for capturing publishing ideas, reader problems, and audience profiles.
+- **Scope:** `discover` domain contracts & Postgres tables, CRUD APIs, ownership isolation (`P-06`), two-phase deletion support (`ADR-021`), UI workspace (`/discover`).
+- **Explicit non-goals:** Mandatory linear wizard into `CALCULATE`, automated book writing, or fabricated demand scores.
+- **Dependencies:** `011`, `015`, `035`, `040`.
+- **Architecture and ADR references:** `doc 03`, `doc 11`, `ADR-021`, new `DISCOVER` module ADR.
+- **Domain and data considerations:** Branded `IdeaId` / `AudienceProfileId`; explicit `user_input` provenance; `pending_deletion` two-phase purge.
+- **Security and privacy requirements:** Strict `user_id` scoping (`404` on non-owned), CSRF, XSS-safe plain-text rendering.
+- **AI and evidence requirements:** Purely human-authored structured capture in this step; no unlabelled AI claims.
+- **API and frontend scope:** `/api/v1/discover/ideas/**`, `/discover` routes (`AppShell`, WCAG 2.2 AA).
+- **Tests:** Unit, DB ownership/deletion integration, API contract, and component/`axe-core` tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 02`, `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-046.md`, `learning/{implementation,interviews,notes}/step-046-discover-workspace.md`.
+- **Acceptance criteria:** Users can enter directly at `/discover`, manage ideas and reader-problem profiles, and delete them cleanly.
+- **Definition of done:** `doc 22` §§1–10, 11b, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `DISCOVER` requirements & ADR approval.**
+
+### STEP-047 Research management, source provenance & opportunity exploration
+- **Step ID and title:** `STEP-047` — Research Management, Source Provenance & Opportunity Exploration
+- **Programme/pillar:** `DISCOVER`
+- **Customer problem and expected outcome:** Scattered bookmarks and notes lose source provenance, making it impossible to distinguish observed facts from assumptions later.
+- **Objective:** Add structured research management, source provenance tracking, and opportunity exploration workflows to `DISCOVER`.
+- **Scope:** Research notes/citations attached to discovery ideas with `provenance` (`user_input`, `official_fact`, `estimate`, `assumption`), retrieval dates, and opportunity exploration matrices.
+- **Explicit non-goals:** Automated web scraping, SSRF-prone server-side URL fetching, or invented market scores.
+- **Dependencies:** `046`.
+- **Architecture and ADR references:** `doc 03` (`P-07`), `doc 11` (SSRF protection).
+- **Domain and data considerations:** Immutable or versioned research snapshots; `sourceRef` stored as escaped plain text.
+- **Security and privacy requirements:** Zero server-side fetching of untrusted URLs; strict ownership isolation.
+- **AI and evidence requirements:** Explicit separation of observed citations vs assumptions (`INV-07`).
+- **API and frontend scope:** Research attachment endpoints and opportunity exploration UI.
+- **Tests:** Provenance validation, XSS escaping, DB integration, and E2E tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-047.md`, `learning/{implementation,interviews,notes}/step-047-discover-research-provenance.md`.
+- **Acceptance criteria:** Every research item carries explicit provenance and retrieval metadata; zero fabricated metrics.
+- **Definition of done:** `doc 22` §§1–9, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `046`.**
+
+### STEP-048 Controlled discovery AI ideation & provenance-preserving hand-off
+- **Step ID and title:** `STEP-048` — Controlled Discovery AI Ideation & Provenance-Preserving Hand-Off
+- **Programme/pillar:** `DISCOVER`
+- **Customer problem and expected outcome:** Users want structured AI brainstorming of reader angles and research questions without contaminating their facts or silently mutating `CALCULATE` cases.
+- **Objective:** Implement controlled discovery AI ideation behind `LlmPort` and explicit, user-approved hand-off from `DISCOVER` to `VALIDATE` or `CALCULATE`.
+- **Scope:** Discovery ideation prompt/validator, explicit "unvalidated AI suggestion" labelling, metered AI usage (`STEP-035`), and user-approved hand-off workflow.
+- **Explicit non-goals:** Silent mutation of `CALCULATE` revisions, generating demand scores, or bypassing user review.
+- **Dependencies:** `045`, `047`, `035`.
+- **Architecture and ADR references:** `doc 09`, `doc 03` (`P-01`, `P-07`, `P-08`), `docs/product-strategy.md` §5.
+- **Domain and data considerations:** Provenance-preserving hand-off envelope; AI suggestions tagged distinctly from `official_fact`.
+- **Security and privacy requirements:** Prompt-injection isolation (`<UNTRUSTED_EVIDENCE_DATA>`), per-plan AI quota enforcement.
+- **AI and evidence requirements:** Fail-closed output validation; zero fabricated market statistics.
+- **API and frontend scope:** Ideation endpoint, hand-off review modal, and destination prefill.
+- **Tests:** AI validator adversarial tests, hand-off non-mutation regression tests, quota enforcement tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 09`, `doc 10`, `docs/DESIGN.md`, `prompts/step-048.md`, `learning/{implementation,interviews,notes}/step-048-discover-handoff.md`.
+- **Acceptance criteria:** Hand-offs require explicit user approval and preserve provenance; AI never invents market numbers.
+- **Definition of done:** `doc 22` §§1–9, 12–13 satisfied.
+- **Status and release gate:** **Planned — Gated on `045`, `047`.**
+
+---
+
+## VALIDATE Programme (`STEP-049`–`STEP-051`)
+
+### STEP-049 Comparable-title ledger & competition analysis
+- **Step ID and title:** `STEP-049` — Comparable-Title Ledger & Competition Analysis
+- **Programme/pillar:** `VALIDATE`
+- **Customer problem and expected outcome:** Publishers need a structured way to compare competing titles, formats, list prices, and positioning without relying on opaque third-party scores.
+- **Objective:** Build the independent `VALIDATE` entry point for comparable-title research and competition analysis.
+- **Scope:** Comparable-title ledger (`title`, `format`, `listPrice` in minor units, `marketplace`, `positioningNotes`, `sourceRef`, `retrievedAt`), structured comparison views, ownership & two-phase deletion.
+- **Explicit non-goals:** Automated scraping of retailer sites, licensed market-data feeds without ToS approval, or manufactured demand/sales-rank scores.
+- **Dependencies:** `011`, `015`, `035`, `040`.
+- **Architecture and ADR references:** `doc 02 §6`, `doc 03` (`P-07`), `ADR-005`, new `VALIDATE` module ADR.
+- **Domain and data considerations:** `Money` minor units for comparable prices; explicit `provenance` and `retrievedAt`.
+- **Security and privacy requirements:** Strict ownership (`P-06`), zero unauthorized external scraping or SSRF.
+- **AI and evidence requirements:** All comparable metrics are user-supplied or officially cited; zero synthetic BSR/sales estimates.
+- **API and frontend scope:** `/api/v1/validate/**`, `/validate` UI routes.
+- **Tests:** Validation, DB integration, ownership matrix, component/`axe-core` tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 02`, `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-049.md`, `learning/{implementation,interviews,notes}/step-049-validate-comparables.md`.
+- **Acceptance criteria:** Users can enter directly at `/validate` and build an audited comparable-title ledger with zero fabricated metrics.
+- **Definition of done:** `doc 22` §§1–10, 11b, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `VALIDATE` ADR & data-sourcing policy.**
+
+### STEP-050 Market evidence collection, evidence quality & uncertainty assessment
+- **Step ID and title:** `STEP-050` — Market Evidence Collection, Evidence Quality & Uncertainty Assessment
+- **Programme/pillar:** `VALIDATE`
+- **Customer problem and expected outcome:** Raw competitor links don't tell a publisher how strong their evidence actually is or where critical blind spots remain.
+- **Objective:** Implement structured market-evidence grading, evidence-quality diagnostics, and explicit uncertainty assessment.
+- **Scope:** Evidence quality rubric (primary/verified vs anecdotal/assumption), missing-evidence diagnostics, and uncertainty summaries.
+- **Explicit non-goals:** Producing opaque "viability scores" out of thin air or hiding missing evidence.
+- **Dependencies:** `049`.
+- **Architecture and ADR references:** `doc 03` (`P-07`), `INV-10`, `INV-11`.
+- **Domain and data considerations:** Deterministic quality/completeness checks; clear provenance preservation.
+- **Security and privacy requirements:** Safe handling of user-supplied evidence text and citations.
+- **AI and evidence requirements:** Deterministic evidence-gap reporting; optional AI summarisation strictly bounded to cited evidence (`doc 09`).
+- **API and frontend scope:** Evidence-quality endpoints and uncertainty breakdown UI.
+- **Tests:** Deterministic grading unit tests, missing-evidence regression tests, UI tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-050.md`, `learning/{implementation,interviews,notes}/step-050-validate-evidence-quality.md`.
+- **Acceptance criteria:** Evidence gaps and uncertainty are surfaced explicitly; zero fabricated demand scores.
+- **Definition of done:** `doc 22` §§1–9, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `049`.**
+
+### STEP-051 Validation reports & user-approved hand-off to CALCULATE / CREATE
+- **Step ID and title:** `STEP-051` — Validation Reports & User-Approved Hand-Off to CALCULATE / CREATE
+- **Programme/pillar:** `VALIDATE`
+- **Customer problem and expected outcome:** Publishers need a shareable validation summary and a clean way to promote validated price/format assumptions into `CALCULATE` or concepts into `CREATE`.
+- **Objective:** Generate deterministic validation reports and implement explicit, provenance-preserving hand-offs into `CALCULATE` and `CREATE`.
+- **Scope:** Validation report assembly/export (entitlement-gated via `STEP-035`) and explicit user-approved hand-off workflow.
+- **Explicit non-goals:** Silently overwriting `CALCULATE` revisions or bypassing user approval.
+- **Dependencies:** `050`, `035`, `012`.
+- **Architecture and ADR references:** `docs/product-strategy.md` §5, `doc 03` (`P-03`, `P-04`, `P-07`).
+- **Domain and data considerations:** Immutable report snapshots; hand-off records origin validation ID and provenance.
+- **Security and privacy requirements:** Entitlement-checked exports (`EP` pattern), XSS-safe Markdown/PDF escaping.
+- **AI and evidence requirements:** Any AI narrative in reports must pass number/citation grounding (`doc 09`).
+- **API and frontend scope:** Report generation/export APIs and hand-off confirmation UI.
+- **Tests:** Report determinism, hand-off provenance preservation, entitlement gating, E2E tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-051.md`, `learning/{implementation,interviews,notes}/step-051-validate-reports-handoff.md`.
+- **Acceptance criteria:** Validation reports are reproducible and entitlement-gated; hand-offs require explicit user approval.
+- **Definition of done:** `doc 22` §§1–9, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `050`.**
+
+---
+
+## CREATE Programme (`STEP-052`–`STEP-055`)
+
+### STEP-052 Book blueprints, structure & chapter outlines
+- **Step ID and title:** `STEP-052` — Book Blueprints, Structure & Chapter Outlines
+- **Programme/pillar:** `CREATE`
+- **Customer problem and expected outcome:** Authors jump into drafting without a structured blueprint connecting audience promises, chapter goals, and target length.
+- **Objective:** Build the independent `CREATE` entry point for book blueprints, structural architecture, and chapter outlines.
+- **Scope:** Blueprint & chapter-outline data model, CRUD APIs, target word/page-count estimation, ownership & two-phase deletion, UI (`/create`).
+- **Explicit non-goals:** Full-book one-click AI generation or forced entry through `DISCOVER`/`VALIDATE`.
+- **Dependencies:** `011`, `015`, `035`, `040`.
+- **Architecture and ADR references:** `doc 03`, `ADR-021`, new `CREATE` module ADR.
+- **Domain and data considerations:** Branded `BlueprintId`, `ChapterId`; ordered chapter trees; `pending_deletion` lifecycle.
+- **Security and privacy requirements:** Strict ownership isolation for unpublished manuscripts/blueprints (`P-06`).
+- **AI and evidence requirements:** Purely structured human authoring in this step.
+- **API and frontend scope:** `/api/v1/create/blueprints/**`, `/create` outline editor UI.
+- **Tests:** Unit, DB ownership/deletion integration, API, and component/`axe-core` tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 02`, `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-052.md`, `learning/{implementation,interviews,notes}/step-052-create-blueprints.md`.
+- **Acceptance criteria:** Users can enter directly at `/create`, build/reorder chapter outlines, and delete projects cleanly.
+- **Definition of done:** `doc 22` §§1–10, 11b, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `CREATE` ADR approval.**
+
+### STEP-053 Research binders & source attribution system
+- **Step ID and title:** `STEP-053` — Research Binders & Source Attribution System
+- **Programme/pillar:** `CREATE`
+- **Customer problem and expected outcome:** Authors lose track of which sources support which chapter claims, creating factual and citation risks.
+- **Objective:** Build chapter-linked research binders preserving source attribution and provenance across `DISCOVER`/`VALIDATE` imports and direct uploads.
+- **Scope:** Research binder entities, citation linking to chapters/sections, provenance & attribution metadata.
+- **Explicit non-goals:** Auto-fabricating citations or bypassing copyright/source-rights rules.
+- **Dependencies:** `052`.
+- **Architecture and ADR references:** `doc 03` (`P-03`, `P-07`), `doc 11`.
+- **Domain and data considerations:** Explicit citation links (`sourceRef`, `retrievedAt`, `provenance`) preserved per chapter.
+- **Security and privacy requirements:** Ownership scoping, escaped plain-text rendering of untrusted citations.
+- **AI and evidence requirements:** Prepares grounded source context for controlled AI writing (`STEP-055`).
+- **API and frontend scope:** Research binder APIs and side-by-side outline/research UI.
+- **Tests:** Citation-link integrity, DB integration, and UI tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-053.md`, `learning/{implementation,interviews,notes}/step-053-create-research-binders.md`.
+- **Acceptance criteria:** Research items link cleanly to chapters with preserved provenance and zero silent mutation.
+- **Definition of done:** `doc 22` §§1–9, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `052`.**
+
+### STEP-054 Manuscript workflows & version history
+- **Step ID and title:** `STEP-054` — Manuscript Workflows & Version History
+- **Programme/pillar:** `CREATE`
+- **Customer problem and expected outcome:** Authors need reliable manuscript drafting workflows with explicit version history and safe deletion.
+- **Objective:** Implement section/chapter manuscript editing workflows, immutable/auditable version snapshots, and object-storage/DB lifecycle integration.
+- **Scope:** Manuscript sections, explicit version snapshots (diff/restore), `DossierStoragePort`-compatible artifact storage if needed, two-phase purge (`STEP-040`).
+- **Explicit non-goals:** Real-time multi-user collaborative CRDT editing (`doc 02 §6` agency/team exclusion).
+- **Dependencies:** `053`, `023`, `040`.
+- **Architecture and ADR references:** `doc 03` (`P-04`), `ADR-013`, `ADR-021`.
+- **Domain and data considerations:** Immutable `manuscript_revisions` with `content_hash`; two-phase purge of stored manuscript blobs.
+- **Security and privacy requirements:** Strict single-owner isolation (`P-06`), XSS-safe editor serialization, durable purge (`TH-22`).
+- **AI and evidence requirements:** Preserves author-written vs AI-assisted attribution metadata on sections.
+- **API and frontend scope:** Manuscript CRUD/snapshot endpoints and distraction-free editor UI.
+- **Tests:** Revision immutability, restore/diff tests, two-phase purge integration, and E2E tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-054.md`, `learning/{implementation,interviews,notes}/step-054-create-manuscript-history.md`.
+- **Acceptance criteria:** Manuscript versions are immutable and recoverable; deletion purges all manuscript content and blobs.
+- **Definition of done:** `doc 22` §§1–10, 11b, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `053`.**
+
+### STEP-055 Controlled AI-assisted writing & editorial quality control
+- **Step ID and title:** `STEP-055` — Controlled AI-Assisted Writing & Editorial Quality Control
+- **Programme/pillar:** `CREATE`
+- **Customer problem and expected outcome:** Authors want AI drafting/editing assistance that respects their outline, cites their research binder, and keeps them in editorial control.
+- **Objective:** Implement section-level controlled AI-assisted writing and editorial quality-control checks with mandatory human approval and source attribution.
+- **Scope:** Section drafting/rewriting via `LlmPort` grounded in chapter outline + research binder, explicit accept/reject diff workflow, editorial QC checks (citation presence, consistency, readability), and metered AI usage (`STEP-035`).
+- **Explicit non-goals:** Autonomous unreviewed full-book generation or inventing unverified factual citations.
+- **Dependencies:** `045`, `054`, `035`.
+- **Architecture and ADR references:** `doc 09`, `doc 03` (`P-01`, `P-08`), `RISK-017`, `RISK-020`.
+- **Domain and data considerations:** AI drafts staged separately until author explicitly accepts into manuscript revision; source attributions preserved.
+- **Security and privacy requirements:** Zero-retention provider terms (`ADR-017`), prompt-injection isolation, strict AI budget caps.
+- **AI and evidence requirements:** Grounding checks verifying factual citations map to research binder entries; fail-closed on budget/validation errors.
+- **API and frontend scope:** AI draft/QC endpoints, side-by-side diff approval UI, and quota feedback.
+- **Tests:** Citation-grounding tests, accept/reject non-mutation tests, quota enforcement, and E2E tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 09`, `doc 10`, `docs/DESIGN.md`, `prompts/step-055.md`, `learning/{implementation,interviews,notes}/step-055-create-ai-editing-qc.md`.
+- **Acceptance criteria:** AI never auto-commits prose without author approval; source attributions and AI budgets are strictly enforced.
+- **Definition of done:** `doc 22` §§1–9, 12–13 satisfied.
+- **Status and release gate:** **Planned — Gated on `045`, `054`.**
+
+---
+
+## PRODUCE Programme (`STEP-056`–`STEP-059`)
+
+### STEP-056 Manuscript ingestion, structural validation & pre-production check
+- **Step ID and title:** `STEP-056` — Manuscript Ingestion, Structural Validation & Pre-Production Check
+- **Programme/pillar:** `PRODUCE`
+- **Customer problem and expected outcome:** Authors entering directly with an existing manuscript need safe ingestion and structural validation before formatting for publication.
+- **Objective:** Build the independent `PRODUCE` entry point for ingesting existing manuscripts (or importing from `CREATE`) and validating structure.
+- **Scope:** Safe manuscript upload/import (size/type limits, sanitization), structural normalization (chapters, headings, front/back matter, images), and validation diagnostics (`/produce`).
+- **Explicit non-goals:** Executing untrusted macros/scripts, HTML-to-PDF browser rendering (`ADR-012`), or pay-per-export billing.
+- **Dependencies:** `011`, `023`, `035`, `040`.
+- **Architecture and ADR references:** `doc 03`, `ADR-012`, `ADR-013`, new `PRODUCE` module ADR.
+- **Domain and data considerations:** Immutable production source snapshots; `DossierStoragePort`-aligned private object storage.
+- **Security and privacy requirements:** Strict upload MIME/size validation, zero XXE/SSRF/script execution, `P-06` ownership.
+- **AI and evidence requirements:** Deterministic structural validation; no AI required.
+- **API and frontend scope:** `/api/v1/produce/**`, `/produce` ingestion & structure validator UI.
+- **Tests:** Malformed/adversarial file upload tests, normalization unit tests, DB/storage lifecycle tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 02`, `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-056.md`, `learning/{implementation,interviews,notes}/step-056-produce-ingestion-validation.md`.
+- **Acceptance criteria:** Direct entry at `/produce` works for external manuscripts; unsafe inputs fail closed.
+- **Definition of done:** `doc 22` §§1–10, 11b, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `PRODUCE` ADR approval.**
+
+### STEP-057 EPUB 3 generation & standards conformance validation
+- **Step ID and title:** `STEP-057` — EPUB 3 Generation & Standards Conformance Validation
+- **Programme/pillar:** `PRODUCE`
+- **Customer problem and expected outcome:** Invalid EPUBs are rejected by retailers and render poorly on e-readers.
+- **Objective:** Implement deterministic EPUB 3 generation and automated standards-conformance validation.
+- **Scope:** Pure/adapter EPUB 3 packager (OPF, NCX/nav, XHTML, CSS, embedded fonts/images), deterministic content hashing, conformance validation suite, entitlement-gated download (`STEP-035`).
+- **Explicit non-goals:** DRM wrapping or pay-per-export checkout.
+- **Dependencies:** `056`, `035`.
+- **Architecture and ADR references:** `doc 05` (`M-06`), `ADR-013`, `doc 15 §9` (worker trigger if heavy).
+- **Domain and data considerations:** Stored `production_artifacts` with SHA-256 hash, byte length, and packager version.
+- **Security and privacy requirements:** Strict XHTML/XML escaping, zero external resource fetching during packaging, private authenticated downloads.
+- **AI and evidence requirements:** Deterministic packaging; exact file size in MB recorded cleanly.
+- **API and frontend scope:** EPUB build & download endpoints, conformance report UI.
+- **Tests:** EPUB 3 schema/conformance tests, XSS/XML-injection tests, determinism & entitlement tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 05`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-057.md`, `learning/{implementation,interviews,notes}/step-057-produce-epub.md`.
+- **Acceptance criteria:** Generated EPUB 3 files pass standards conformance checks deterministically and enforce subscription entitlements.
+- **Definition of done:** `doc 22` §§1–10, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `056`.**
+
+### STEP-058 Print-ready interior PDF production & trim-size formatting
+- **Step ID and title:** `STEP-058` — Print-Ready Interior PDF Production & Trim-Size Formatting
+- **Programme/pillar:** `PRODUCE`
+- **Customer problem and expected outcome:** Print-on-demand requires exact trim sizes, margins, bleed, and embedded fonts; errors cause costly print rejections.
+- **Objective:** Implement deterministic print-ready interior PDF generation with configurable trim sizes, margins, running headers, and embedded fonts.
+- **Scope:** Extend server-side `PdfPort` (`ADR-012`) for print book interiors (trim sizes, gutter/margins, page numbering, embedded fonts), artifact hashing/storage, and entitlement-gated download (`STEP-035`).
+- **Explicit non-goals:** Browser/Chromium HTML-to-PDF rendering (`ADR-012`) or physical print fulfillment.
+- **Dependencies:** `056`, `023`, `035`.
+- **Architecture and ADR references:** `ADR-012` (Accepted), `ADR-013` (Accepted), `RISK-007`.
+- **Domain and data considerations:** Record exact `pageCount`, trim size, renderer version, and font bundle version on `production_artifacts`.
+- **Security and privacy requirements:** Zero HTML evaluation, zero network egress, locally bundled licensed fonts.
+- **AI and evidence requirements:** Deterministic layout and exact page count output.
+- **API and frontend scope:** Print-PDF build/download endpoints and trim/margin preview UI.
+- **Tests:** Trim-size/pagination/font-embedding tests, determinism tests, Node 24/Next.js build verification.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 05`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-058.md`, `learning/{implementation,interviews,notes}/step-058-produce-print-pdf.md`.
+- **Acceptance criteria:** Print PDFs match selected trim specs deterministically with embedded fonts and exact page count.
+- **Definition of done:** `doc 22` §§1–10, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `056`.**
+
+### STEP-059 Publication metadata, marketing assets & channel preflight checks
+- **Step ID and title:** `STEP-059` — Publication Metadata, Marketing Assets & Channel Preflight Checks
+- **Programme/pillar:** `PRODUCE`
+- **Customer problem and expected outcome:** Publishers need validated metadata (ISBN, BISAC, descriptions, keywords) and channel preflight checks, plus a way to feed final page count / file size back into `CALCULATE`.
+- **Objective:** Implement publication metadata management, asset/cover spec checks, channel-specific preflight rules, and optional user-approved hand-off of final specs to `CALCULATE`.
+- **Scope:** Metadata schema & export, cover/asset dimension/DPI checks, deterministic channel preflight checklist, optional user-approved hand-off of `pageCount` / `fileSizeMb` to `CALCULATE` (creating a new `Case Revision`).
+- **Explicit non-goals:** Guaranteeing retailer listing approval or directly submitting to retailer APIs without official partner access.
+- **Dependencies:** `057`, `058`, `012`.
+- **Architecture and ADR references:** `docs/product-strategy.md` §5, `doc 03` (`P-04`, `P-07`).
+- **Domain and data considerations:** Exact `fileSizeMb` decimal string and integer `pageCount` hand-off preserving `official_fact` / `user_input` provenance.
+- **Security and privacy requirements:** Safe image/asset header parsing (no ImageMagick/arbitrary binary RCE), ownership isolation.
+- **AI and evidence requirements:** Optional blurb/metadata drafting strictly bounded to manuscript facts (`doc 09`); no fabricated compliance guarantees.
+- **API and frontend scope:** Metadata/preflight APIs and channel preflight dashboard + `CALCULATE` sync prompt.
+- **Tests:** Preflight rule unit tests, hand-off revision-immutability tests, E2E tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-059.md`, `learning/{implementation,interviews,notes}/step-059-produce-metadata-preflight.md`.
+- **Acceptance criteria:** Preflight checks catch format/metadata errors deterministically; `CALCULATE` hand-off requires explicit user approval.
+- **Definition of done:** `doc 22` §§1–9, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `057`, `058`.**
+
+---
+
+## OPTIMISE Programme (`STEP-060`–`STEP-062`)
+
+### STEP-060 User-supplied sales & royalty records ledger (legal-gated)
+- **Step ID and title:** `STEP-060` — User-Supplied Sales & Royalty Records Ledger (Legal-Gated)
+- **Programme/pillar:** `OPTIMISE`
+- **Customer problem and expected outcome:** Publishers want to track actual unit sales, royalties, and ad spend after launch without violating retailer Terms of Service.
+- **Objective:** Build the independent `OPTIMISE` entry point for user-supplied sales and royalty records, strictly respecting legal and marketplace ToS boundaries.
+- **Scope:** Manual entry and legal-cleared CSV/structured import of user-supplied sales/royalty records (`Money` minor units + ISO-4217 currency), ownership isolation (`P-06`), two-phase deletion (`STEP-040`).
+- **Explicit non-goals:** Automated retailer account scraping, credential collection, or unsupported KDP report ingestion prior to legal clearance (`RISK-027`, `doc 02 §6`).
+- **Dependencies:** `011`, `015`, `035`, `040`, `RISK-027` legal review.
+- **Architecture and ADR references:** `doc 02 §6`, `ADR-005`, `RISK-027`, new `OPTIMISE` module ADR.
+- **Domain and data considerations:** Immutable or auditable `actual_performance_records` with `observed_period`, `units`, `royalty_minor`, `currency`, `ad_spend_minor`, `provenance: 'official_fact' | 'user_input'`.
+- **Security and privacy requirements:** Strict financial data isolation (`P-06`), CSV formula-injection (`=`, `+`, `-`, `@`) neutralization, retention compliance (`OQ-011`).
+- **AI and evidence requirements:** Zero fabricated actuals; explicit distinction between observed actuals and projections.
+- **API and frontend scope:** `/api/v1/optimise/**`, `/optimise` records UI.
+- **Tests:** CSV sanitization tests, currency/money validation, DB ownership/deletion integration tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 02`, `doc 06`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-060.md`, `learning/{implementation,interviews,notes}/step-060-optimise-sales-ledger.md`.
+- **Acceptance criteria:** Users can record and manage actual sales/royalty data cleanly with zero unlawful retailer access.
+- **Definition of done:** `doc 22` §§1–10, 11b, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `RISK-027` legal clearance & `OPTIMISE` ADR.**
+
+### STEP-061 Actual-vs-projected variance engine & forecast calibration
+- **Step ID and title:** `STEP-061` — Actual-vs-Projected Variance Engine & Forecast Calibration
+- **Programme/pillar:** `OPTIMISE`
+- **Customer problem and expected outcome:** Publishers rarely compare post-launch actuals against their original `CALCULATE` assumptions, repeating the same estimation errors.
+- **Objective:** Implement deterministic actual-versus-projected variance calculations and forecast calibration diagnostics linked to immutable `CALCULATE` runs.
+- **Scope:** Pure variance calculation functions in `@nimphy/calc-engine` (or dedicated pure package depending only on `@nimphy/domain`) comparing observed actuals against `Calculation Run` Low/Base/High projections, calibration deltas, and read-only linkage.
+- **Explicit non-goals:** Mutating historical `Calculation Run` snapshots (`P-04`) or promising future sales.
+- **Dependencies:** `060`, `013`.
+- **Architecture and ADR references:** `doc 03` (`P-01`, `P-03`, `P-04`), `ADR-005`, `ADR-023`.
+- **Domain and data considerations:** Exact `Rational` / integer minor-unit variance math; single-currency matching or explicit multi-currency ADR if needed.
+- **Security and privacy requirements:** Ownership check across both `actual_performance_records` and linked `calculation_runs`.
+- **AI and evidence requirements:** 100% deterministic variance math; zero AI arithmetic.
+- **API and frontend scope:** Variance comparison endpoints and visual actual-vs-projected charts/tables.
+- **Tests:** Golden variance fixtures, 100% branch coverage on pure variance logic, boundary/zero-division tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 05`, `doc 07`, `doc 10`, `docs/DESIGN.md`, `prompts/step-061.md`, `learning/{implementation,interviews,notes}/step-061-optimise-variance-calibration.md`.
+- **Acceptance criteria:** Variance math is 100% deterministic and never mutates historical `CALCULATE` runs.
+- **Definition of done:** `doc 22` §§1–9, 12 satisfied.
+- **Status and release gate:** **Planned — Gated on `060`.**
+
+### STEP-062 Portfolio analytics, backlist analysis & evidence-backed recommendations
+- **Step ID and title:** `STEP-062` — Portfolio Analytics, Backlist Analysis & Evidence-Backed Recommendations
+- **Programme/pillar:** `OPTIMISE`
+- **Customer problem and expected outcome:** Multi-title authors and small imprints need portfolio-level visibility into backlist performance and grounded, non-speculative next actions.
+- **Objective:** Deliver portfolio and backlist analytics plus strictly evidence-backed improvement recommendations.
+- **Scope:** Multi-title portfolio aggregation, backlist decay/payback diagnostics, optional `Publisher`/`Creator`-gated views (`STEP-035`), and evidence-cited AI recommendations (`LlmPort`).
+- **Explicit non-goals:** Speculative profit guarantees (`AIR-08`), cross-tenant benchmarking without consent, or ungrounded AI advice.
+- **Dependencies:** `061`, `045`, `035`.
+- **Architecture and ADR references:** `doc 09`, `doc 03` (`P-01`, `P-07`), `doc 15`.
+- **Domain and data considerations:** Deterministic portfolio rollups; explicit citation of observed variance metrics in recommendations.
+- **Security and privacy requirements:** Strict single-user/account data isolation (`P-06`), AI budget metering.
+- **AI and evidence requirements:** Every recommendation must cite specific observed variance tokens or recorded evidence; fail-closed validator.
+- **API and frontend scope:** Portfolio dashboard, backlist filter views, and grounded recommendation cards.
+- **Tests:** Portfolio rollup accuracy tests, AI recommendation grounding tests, entitlement/quota tests, E2E tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 07`, `doc 09`, `doc 10`, `docs/DESIGN.md`, `prompts/step-062.md`, `learning/{implementation,interviews,notes}/step-062-optimise-portfolio.md`.
+- **Acceptance criteria:** Portfolio analytics match deterministic rollups; all recommendations trace to observed evidence.
+- **Definition of done:** `doc 22` §§1–9, 12–13 satisfied.
+- **Status and release gate:** **Planned — Gated on `061`, `045`.**
+
+---
+
+## Production-Readiness, Compliance & Launch Gates (`STEP-063`–`STEP-067`)
+
+### STEP-063 Threat modelling, secrets management & subscription/payment security audit
+- **Step ID and title:** `STEP-063` — Threat Modelling, Secrets Management & Subscription/Payment Security Audit
+- **Programme/pillar:** Production-Readiness & Launch Gates
+- **Customer problem and expected outcome:** Expanding across six pillars and recurring billing increases the attack surface; customers and the business require verified security controls before general availability.
+- **Objective:** Conduct end-to-end threat modelling across all implemented pillars, harden secrets management, and audit subscription/payment security and supply-chain vulnerabilities.
+- **Scope:** Full `doc 11` (`TH-01`–`TH-22`+) threat-model audit, identity/authorization penetration testing, secrets rotation & vaulting verification, webhook/mandate/entitlement security audit, and dependency/vulnerability scanning (`pnpm audit`, SBOM/CVE triage).
+- **Explicit non-goals:** Deferring critical security findings to post-launch.
+- **Dependencies:** `041`, `039`, and all active pillar steps being shipped.
+- **Architecture and ADR references:** `doc 11`, `doc 19` (`RISK-021`–`RISK-024`), `doc 22 §5, §11`.
+- **Domain and data considerations:** Verify zero PII/secrets in logs, error responses, `ai_invocations`, or `audit_log`.
+- **Security and privacy requirements:** Zero unresolved Critical/High vulnerabilities; verified CSRF, Origin, SSRF, XSS, and IDOR controls.
+- **AI and evidence requirements:** Adversarial prompt-injection audit across all AI-enabled pillars (`CALCULATE`, `DISCOVER`, `CREATE`, `OPTIMISE`).
+- **API and frontend scope:** Security headers (CSP, HSTS), rate-limit verification across all public and authenticated routes.
+- **Tests:** Automated security/authz regression suite, dependency vulnerability gate, secret-scanning gate.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 11`, `doc 19`, `docs/DESIGN.md`, `prompts/step-063.md`, `learning/{implementation,interviews,notes}/step-063-security-payment-audit.md`.
+- **Acceptance criteria:** Written security sign-off with zero open Critical/High findings.
+- **Definition of done:** `doc 22` §§2, 5, 11, 14(2) satisfied.
+- **Status and release gate:** **Planned — Mandatory Production Gate.**
+
+### STEP-064 Legal, regulatory, privacy & provider compliance gate
+- **Step ID and title:** `STEP-064` — Legal, Regulatory, Privacy & Provider Compliance Gate
+- **Programme/pillar:** Production-Readiness & Launch Gates
+- **Customer problem and expected outcome:** Users and payment providers require clear legal terms, privacy disclosures, tax compliance, and lawful data handling.
+- **Objective:** Complete legal, tax, privacy, and PSP compliance reviews and publish required user-facing legal policies.
+- **Scope:** Terms of Service, Privacy Policy (including backup persistence per `ADR-021`), Refund & Cancellation Policy (`/legal/*`), GST/VAT & FIRA/RBI Purpose Code sign-off (`OQ-009`), data retention schedule (`OQ-011`), RBI 2026 E-Mandate compliance verification, and KDP/marketplace data legal review (`RISK-027`).
+- **Explicit non-goals:** Guessing legal retention periods or making unverified compliance claims (`doc 22 §12`).
+- **Dependencies:** `026`, `027`, `040`, `060` (if `OPTIMISE` ships).
+- **Architecture and ADR references:** `doc 02 §8` (`OQ-009`, `OQ-011`), `doc 06 §8.4`, `doc 08 §14.1`, `doc 19` (`RISK-025`, `RISK-027`), `doc 22 §14(6)`.
+- **Domain and data considerations:** Enable age-based `payment_events.raw_body` redaction and retention rules only after `OQ-011` is legally signed off.
+- **Security and privacy requirements:** Verify account export (`FR-022`) and two-phase deletion disclosures match actual system behaviour.
+- **AI and evidence requirements:** Verify AI provider data-retention terms match Privacy Policy disclosures (`RISK-020`).
+- **API and frontend scope:** `/legal/terms`, `/legal/privacy`, `/legal/refunds` pages linked from footer and subscription checkout.
+- **Tests:** `pnpm docs:check`, legal-page accessibility (`axe-core`) and link checks.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 02`, `doc 06`, `doc 10`, `doc 11`, `docs/DESIGN.md`, `prompts/step-064.md`, `learning/{implementation,interviews,notes}/step-064-legal-compliance-gate.md`.
+- **Acceptance criteria:** `OQ-009`, `OQ-011`, and `RISK-025` resolved or formally accepted in writing by owner; PSP-required policy pages live.
+- **Definition of done:** `doc 22` §§8, 11b, 14(6)–(7) satisfied.
+- **Status and release gate:** **Planned — Mandatory Production Gate.**
+
+### STEP-065 CI/CD environment separation, performance, scalability & disaster recovery
+- **Step ID and title:** `STEP-065` — CI/CD Environment Separation, Performance, Scalability & Disaster Recovery
+- **Programme/pillar:** Production-Readiness & Launch Gates
+- **Customer problem and expected outcome:** Production traffic and background jobs must remain fast, isolated from staging/dev, and recoverable from catastrophic failures without resurrecting deleted user data.
+- **Objective:** Verify strict environment separation, performance/scalability targets (`doc 15`), and full backup/disaster-recovery drills.
+- **Scope:** Dev/staging/prod CI/CD isolation (`doc 13`), separate AWS/DB/PSP/Clerk credentials per environment, load/performance testing (`NFR-002`, `NFR-003`, `NFR-005`), scaling-trigger verification (`doc 15 §9`), and automated backup + disaster recovery drill including `ADR-021` deletion-ledger replay.
+- **Explicit non-goals:** Introducing premature microservices (`P-02`, `ADR-001`) without hitting documented `doc 15` triggers.
+- **Dependencies:** `042`, `063`.
+- **Architecture and ADR references:** `doc 13`, `doc 15`, `ADR-001`, `ADR-009`, `ADR-010`, `ADR-021`.
+- **Domain and data considerations:** Verify forward-only migrations (`ADR-015`) and deletion-ledger replay integrity on restored snapshots.
+- **Security and privacy requirements:** Zero production secrets in staging/dev or CI PR contexts; separate production AWS account (`ADR-013`).
+- **AI and evidence requirements:** Verify AI timeout/degradation ladder (`doc 15 §8`) under load without blocking core calculations.
+- **API and frontend scope:** Measure p95 latency across calculation, dossier, and subscription checkout routes.
+- **Tests:** Load/latency benchmarks, chaos/failover test, documented DR restore drill with zero deleted-data resurrection.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 13`, `doc 15`, `docs/DESIGN.md`, `prompts/step-065.md`, `learning/{implementation,interviews,notes}/step-065-cicd-performance-dr.md`.
+- **Acceptance criteria:** All NFR latency/reliability targets measured and met; DR restore drill passed and recorded.
+- **Definition of done:** `doc 22` §§10, 14(1), 14(3) satisfied.
+- **Status and release gate:** **Planned — Mandatory Production Gate.**
+
+### STEP-066 Operational runbooks, incident response, support & billing operations
+- **Step ID and title:** `STEP-066` — Operational Runbooks, Incident Response, Support & Billing Operations
+- **Programme/pillar:** Production-Readiness & Launch Gates
+- **Customer problem and expected outcome:** When webhooks fail, mandates are revoked, or users need billing support, operators need clear, audited procedures to resolve issues safely.
+- **Objective:** Establish production operational runbooks, incident-response procedures, observability/alerting verification, and customer-support/billing-ops workflows.
+- **Scope:** Runbooks for `FAILED_TERMINAL` webhooks (`doc 08 §5.10`), stuck renewals/settlement discrepancies, AI/PSP outages (`doc 15 §8`), deletion purge failures, operator requeue/dismiss tooling (`FR-023`), incident-response escalation, and support/refund handling workflows.
+- **Explicit non-goals:** Exposing operator endpoints to public traffic (`doc 07 §2`) or granting manual DB superuser access for routine support.
+- **Dependencies:** `037`, `042`, `065`.
+- **Architecture and ADR references:** `doc 07` (`FR-023`), `doc 08 §5.10–5.11`, `doc 13`, `doc 15`, `doc 19` (`RISK-029`, `RISK-031`).
+- **Domain and data considerations:** Every operator action writes an allow-listed `audit_log` entry with `actor_kind = 'operator'`.
+- **Security and privacy requirements:** Operator authentication & least-privilege access; zero PII/prompt leakage in dashboards or alerts.
+- **AI and evidence requirements:** AI kill-switch drill verified without impacting deterministic `CALCULATE` availability.
+- **API and frontend scope:** Internal/restricted operator diagnostics & reconciliation views; support-ready error/correlation IDs in UI.
+- **Tests:** Tabletop incident-response drill, kill-switch activation tests, operator requeue/dismiss audit tests.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `doc 13`, `doc 15`, `docs/DESIGN.md`, `prompts/step-066.md`, `learning/{implementation,interviews,notes}/step-066-runbooks-support-ops.md`.
+- **Acceptance criteria:** All critical failure modes have tested alerts, kill switches, and written runbooks.
+- **Definition of done:** `doc 22` §§7, 9, 14(8) satisfied.
+- **Status and release gate:** **Planned — Mandatory Production Gate.**
+
+### STEP-067 Production smoke testing, rollback verification & final production release gate
+- **Step ID and title:** `STEP-067` — Production Smoke Testing, Rollback Verification & Final Production Release Gate
+- **Programme/pillar:** Production-Readiness & Launch Gates
+- **Customer problem and expected outcome:** Before inviting paying customers, the team must prove that production deployments, live billing webhooks, and rollback procedures work safely end-to-end.
+- **Objective:** Execute production smoke tests, verify rollback readiness, and complete the final owner go/no-go release gate before enabling live billing and public access.
+- **Scope:** Controlled production deployment, non-destructive smoke tests (auth, `Free` `CALCULATE` flow, live-mode PSP config/webhook verification, health/alerting), verified rollback procedure (`doc 13`), cost-cap verification (`doc 16`), and formal owner sign-off (`doc 22 §14`).
+- **Explicit non-goals:** Declaring production readiness on paper without executed smoke tests, rollback drills, and owner sign-off.
+- **Dependencies:** `063`, `064`, `065`, `066`.
+- **Architecture and ADR references:** `doc 13`, `doc 16`, `doc 22 §14`.
+- **Domain and data considerations:** Confirm zero `TEST_*` Rule Packs and zero `FakeLlmAdapter` / `FakePayPalAdapter` active in production.
+- **Security and privacy requirements:** Confirm production secrets, HTTPS/TLS, webhook signatures, and fail-closed guards active.
+- **AI and evidence requirements:** Confirm AI cost caps and kill switches active (`doc 16`).
+- **API and frontend scope:** Full production smoke verification across public, authenticated, and subscription-gated routes.
+- **Tests:** Production smoke suite, rollback drill record, final `pnpm typecheck && pnpm lint && pnpm arch:check && pnpm test && pnpm build` check.
+- **Documentation and beginner-to-advanced learning deliverables:** Update `docs/DESIGN.md` with go/no-go release record, `prompts/step-067.md`, `learning/{implementation,interviews,notes}/step-067-production-release-gate.md`.
+- **Acceptance criteria:** All `doc 22 §14` criteria satisfied; rollback verified; owner go/no-go sign-off recorded.
+- **Definition of done:** `doc 22` §§1–14 completely satisfied.
+- **Status and release gate:** **Planned — Final Go-Live Gate.**
 
 ## Decision gates (OPEN items that must be resolved before a step starts)
 
@@ -194,15 +809,17 @@ Each step lists: Objective · Scope · Depends on · Files expected · Acceptanc
 | ADR-011 identity provider | STEP-011 |
 | ADR-017 AI provider and model (OPEN — production selection explicitly deferred 2026-12-10; `FakeLlmAdapter` dev/test only; production AI generation disabled) | Before enabling production AI generation |
 | ADR-012 PDF renderer, ADR-013 dossier storage (**Accepted 2026-12-12**) | STEP-023 |
-| ADR-018 / OQ-007 entitlement scope and refund policy (OQ-003 dossier cardinality/lifecycle closed 2026-12-10; ADR-018 / OQ-007 **Accepted 2026-12-13**) | STEP-024 (schema & pure state machines) and STEP-029 (refund/reversal execution) |
+| ADR-018 / OQ-007 entitlement scope and refund policy (historical one-time `dossier_export` **Accepted 2026-12-13**; superseded for new commercial offerings by `ADR-027`, 2026-12-15) | STEP-024 (historical schema) |
+| ADR-027 / ADR-028 / OQ-018 Provider onboarding & eligibility (India UPI AutoPay PSP + International PayPal Subscriptions) | STEP-026 |
+| OQ-015–OQ-017 Final subscription product, Free quota, Creator/Publisher boundaries, trial, cancellation & entitlement policy | STEP-027 |
 | OQ-004 free vs paid boundary (**Closed 2026-12-10**) | STEP-022 |
-| OQ-005 marketplaces/formats; OQ-006 rule sourcing | STEP-004 (schema), before any real Rule Pack |
+| OQ-005 marketplaces/formats; OQ-006 rule sourcing | STEP-004 (schema), STEP-044 (official production Rule Packs) |
 | OQ-008 concierge gate | before STEP-025 (recommended) |
-| OQ-011 legal retention; OQ-009 tax; legal review | STEP-030 (age-based redaction stays off), STEP-033 |
+| OQ-011 legal retention; OQ-009 tax; legal review; RISK-027 KDP legal review | STEP-040 (age-based redaction stays off), STEP-043, STEP-060, STEP-064 |
 
 ## Deletion implementation staging
 
-Case deletion (FR-001, P0) is first built in STEP-012 with the two-phase shape and `pending_deletion` status over the tables that exist then; STEP-023 adds durable, retryable deletion handling for its canonical dossier and PDF artifacts when a case is purged (preserving database/object-storage consistency and crash recoverability); STEP-024 adds the payment-aware guards; STEP-030 extends and generalizes stored-file deletion for later capabilities and completes account deletion, redaction, tombstoning and the ledger. No step may introduce a hard `DELETE` of a case outside the purge path.
+Case deletion (FR-001, P0) is first built in STEP-012 with the two-phase shape and `pending_deletion` status over the tables that exist then; STEP-023 adds durable, retryable deletion handling for its canonical dossier and PDF artifacts when a case is purged (preserving database/object-storage consistency and crash recoverability); STEP-024 adds the payment-aware guards; STEP-040 extends and generalizes stored-file deletion for later capabilities and completes account deletion, redaction, tombstoning and the ledger. No step may introduce a hard `DELETE` of a case outside the purge path.
 
 ## Dependency graph (summary)
 
@@ -215,18 +832,50 @@ flowchart LR
   S4 --> S5[015-018 UI]
   S4 --> S6[019-021 AI memo]
   S6 --> S7[022-023 Dossier]
-  S3 --> P24[024 Payments schema + state machines]
-  P24 --> P25[025 PayPal port + order creation]
+  S3 --> P24[024 Payments schema legacy]
+  P24 --> P25[025 Subscription-first foundation]
   S7 --> P25
-  P25 --> P26[026 Canonical capture]
-  P26 --> P27[027 Webhook inbox]
-  S7 --> P28[028 Export gating]
-  P26 --> P28
-  P27 --> P29[029 Reconciliation + monitoring]
-  P26 --> L30[030 Data lifecycle]
-  S7 --> L30
-  P24 --> L30
-  P29 --> H31[031-033 Hardening, restore drill, release]
-  L30 --> H31
-  P28 --> H31
+  P25 --> S26[026 Provider onboarding + eligibility]
+  S26 --> S27[027 Subscription product policy]
+  P24 --> S28[028 Subscription domain + schema]
+  S27 --> S28
+  P25 --> S29[029 Provider contracts + fakes]
+  S28 --> S29
+  S26 --> S30[030 India UPI AutoPay]
+  S29 --> S30
+  S26 --> S31[031 PayPal Subscriptions conditional]
+  S29 --> S31
+  S30 --> S32[032 Subscription checkout UX]
+  S31 --> S32
+  S30 --> S33[033 Recurring webhooks]
+  S31 --> S33
+  S33 --> S34[034 Renewals, retries, grace]
+  S7 --> S35[035 Shared entitlement + metering]
+  S34 --> S35
+  S35 --> S36[036 Cancel, plan changes, refunds]
+  S33 --> S37[037 Settlement + reconciliation]
+  S35 --> S38[038 Retire legacy Orders v2]
+  S36 --> S39[039 Subscription E2E + readiness]
+  S37 --> S39
+  S38 --> S39
+  S36 --> L40[040 Data lifecycle]
+  S7 --> L40
+  P24 --> L40
+  S39 --> H41[041-043 Hardening, restore, initial gate]
+  L40 --> H41
+  H41 --> C44[044-045 Official Rule Packs + Prod AI]
+  H41 --> D46[046-048 DISCOVER]
+  C45[045 Prod AI] --> D46
+  H41 --> V49[049-051 VALIDATE]
+  H41 --> CR52[052-055 CREATE]
+  C45 --> CR52
+  H41 --> PR56[056-059 PRODUCE]
+  H41 --> OP60[060-062 OPTIMISE]
+  C44 --> OP60
+  C44 --> G63[063-067 Production-readiness & go-live]
+  D46 --> G63
+  V49 --> G63
+  CR52 --> G63
+  PR56 --> G63
+  OP60 --> G63
 ```

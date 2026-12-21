@@ -16,7 +16,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 
 **J-1 Create and evaluate (PER-1):** sign in → create case → enter inputs → review validation messages → run calculation → compare low/base/high → read break-even and sensitivity → read AI explanation.
 
-**J-2 Buy and export:** preview dossier → start checkout → approve on PayPal → return to Nimphy → see "payment confirming" → entitlement appears after backend verification → export PDF/Markdown.
+**J-2 Subscribe and export (intended commercial model, `ADR-028` / `ADR-027`):** sign in → use `Free` tier with limited calculations or select `Creator` / `Publisher` monthly or annual subscription plan → complete provider mandate/subscription authorization (India: UPI AutoPay; International: PayPal Subscriptions, conditional on eligibility/approval) → backend verifies subscription activation/payment → access entitled capabilities and export eligible dossiers (PDF/Markdown) per subscription entitlement policy. *(Legacy `STEP-025` PayPal Orders v2 one-time checkout is unapproved and scheduled for reconciliation/retirement in `STEP-029` and `STEP-038`.)*
 
 **J-3 Revise:** edit inputs → a new Case Revision is created → recalculate → compare to previous run. Old dossiers remain reproducible.
 
@@ -31,7 +31,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | UC-05 | View break-even and sensitivity |
 | UC-06 | Generate AI explanation and Memo |
 | UC-07 | Preview Dossier |
-| UC-08 | Purchase Dossier |
+| UC-08 | Subscribe to Nimphy Plan (supersedes one-time dossier purchase for new offerings; `ADR-027`) |
 | UC-09 | Export Dossier (PDF/Markdown) |
 | UC-10 | View Rule Pack used for a run |
 | UC-11 | Delete case and data |
@@ -54,12 +54,12 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | FR-012 | AI explanation and Memo grounded in Calculation Run output and Evidence Items | P0 | Output validator (doc 09) rejects ungrounded numbers |
 | FR-013 | Dossier generation in Markdown and PDF from a specific run + memo | P0 | Deterministic section order; hash stored |
 | FR-014 | Free preview of dossier (OQ-004 **Closed 2026-12-10**: executive summary, headline metrics, high-level break-even, missing-evidence warnings, disclaimers; excludes paid content server-side) | P1 | Preview never contains paid-only content and never triggers paid AI generation |
-| FR-015 | PayPal checkout: server creates the order; the buyer approves at PayPal; the **server** performs the single capture (EP-023) after reading PayPal's state; no client-trusted success and no second capture initiator | P0 | Doc 08 §3; single-capture-path test; concurrent double-capture test |
-| FR-016 | Webhook endpoint verifies the PayPal signature server-side **before storing**, persists verified events, processes them in a separate atomic transaction with explicit status, retries failures safely, and never treats a duplicate id as proof of success; entitlement granted exactly once | P0 | Doc 08 §5; forged, duplicate-after-failure, concurrent, crash and poison-event tests |
-| FR-017 | Export endpoints enforce Entitlement server-side | P0 | 402/403 without entitlement |
+| FR-015 | Subscription checkout & mandate authorization: server creates subscription/mandate session with the regional PSP (India: UPI AutoPay via Cashfree/Razorpay; International: PayPal Subscriptions, conditional on approval); buyer authorizes on PSP; server grants access only after verified subscription/payment evidence (`ADR-027`). *(Legacy `STEP-025` Orders v2 capture flow is retired before subscription launch.)* | P0 | Doc 08 §12–§15; no client-trusted redirect success; no one-time order machine reuse |
+| FR-016 | Webhook & event intake verifies provider signatures server-side **before storing** (PayPal postback/CRC32, Cashfree `x-webhook-signature`, Razorpay `X-Razorpay-Signature` HMAC-SHA256 on raw body), persists verified events, processes them atomically with explicit status/lease/retry, and grants/updates entitlements idempotently | P0 | Doc 08 §5, §12–§15; forged, duplicate-after-failure, concurrent, crash and poison-event tests |
+| FR-017 | Export and paid-capability endpoints enforce subscription Entitlement and usage limits server-side (`Free`, `Creator`, `Publisher`) | P0 | 402/403 without active entitlement or when quota exceeded; historical `ADR-018` records handled per `OQ-017` |
 | FR-018 | Authentication and per-user data isolation | P0 | Authorization tests (doc 12) |
-| FR-019 | Price points configurable (supports $39/$59/$99 experiments) | P1 | No price hard-coded in UI or API |
-| FR-020 | Refund/reversal events revoke entitlement per policy (ADR-018 Accepted / OQ-007 Closed 2026-12-13: revoke with `revoke_reason = 'refund' \| 'reversal'`) | P1 | State machines in doc 08 §5–6 |
+| FR-019 | Subscription plans & billing intervals configurable server-side (monthly and annual; INR for India UPI AutoPay, foreign currency for PayPal Subscriptions; exact prices/quotas **OPEN** pending owner decision) | P1 | No price or quota hard-coded in UI or API |
+| FR-020 | Subscription cancellation, renewal failure/grace, refund/reversal, and historical one-time refund/reversal (`ADR-018` for legacy orders; subscription policy **OPEN** pending `STEP-027` owner decision) | P1 | State machines in doc 08 §6 (legacy) and §12–§14 (subscription) |
 | FR-021 | Audit log of security- and money-relevant actions | P0 | Doc 06 `audit_log` |
 | FR-022 | Account data export and two-phase account deletion on request (tombstoned user row, content purge, minimised retained payment records, backups handled by ledger replay) | P1 | Doc 06 §8; retention periods and legal basis **OPEN — requires legal review** |
 | FR-023 | Admin/operator tooling for Rule Pack publication and payment reconciliation, minimal and non-public | P1 | CLI or restricted route; **OPEN** form |
@@ -100,7 +100,8 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | Research-to-results tracking | Same | No evidence |
 | Publishing project management | Out of wedge | **No confirmed demand** for broader publishing workflows |
 | Agency/team features | Requires multi-user model | **No confirmed demand**; the predecessor agency tier was a pricing hypothesis only (doc 01 R-1) |
-| Subscription billing | Contradicts one-time pricing experiments | **No confirmed demand**; one-time purchase only (owner approval, doc 01 R-1) |
+| One-time purchases, per-dossier payments, pay-per-export purchases, standalone one-time calculation purchases, and other one-time customer-payment products | **Explicitly prohibited** by owner-approved subscription-only commercial model (2026-12-21, `ADR-028`). Nimphy offers only `Free`, `Creator` (monthly/annual), and `Publisher` (monthly/annual). Legacy `STEP-025` Orders v2 code is unapproved and scheduled for reconciliation/retirement (`STEP-038`). | Owner commercial decision (2026-12-21, `ADR-028`) |
+| Future product pillars (`DISCOVER`, `VALIDATE`, `CREATE`, `PRODUCE` beyond dossier export, `OPTIMISE`) | Planned on the master roadmap (`STEP-046`–`STEP-062`, [Product Roadmap](../product-roadmap.md)), but **out of current `CALCULATE` MVP scope** until each step is explicitly authorised. | Planned (`STEP-046`–`STEP-062`); implementation gated on authorization |
 | Complex multi-tenant enterprise functionality | Premature | No evidence |
 
 **Amendment process:** adding anything above requires a new ADR with rationale, an update to this section, and owner approval.
@@ -113,7 +114,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | A-2 | A single-currency-per-case model is acceptable at first |
 | A-3 | Marketplace scope for MVP is a small, explicit list (**OPEN**, OQ-005) |
 | A-4 | Users accept AI-drafted memos if numbers are verifiably from the engine |
-| A-5 | PayPal is acceptable to the target buyers (required by the brief; alternatives out of scope) |
+| A-5 | Regional recurring payment rails (India: UPI AutoPay via Cashfree/Razorpay under RBI's April 21, 2026 *Digital Payments – E-Mandate Framework, 2026*, where ₹15,000 is the general per-transaction threshold for recurring transactions without additional AFA—transactions above ₹15,000 require AFA, and the ₹1 lakh exceptions apply only to specified RBI categories rather than ordinary SaaS subscriptions; International: PayPal Subscriptions) are eligible and approved for Nimphy's individual-operated business (**UNVERIFIED — conditional on merchant onboarding, KYC, and API approval in `STEP-026`**) |
 
 ## 8. Open product questions
 
@@ -125,7 +126,7 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | OQ-004 | What is free vs paid (preview vs export)? | **Closed (2026-12-10):** Adopt the freemium split. Free preview includes the executive summary, headline financial metrics, high-level break-even information, missing-evidence warnings, and disclaimers. Paid content includes detailed scenarios, sensitivity analysis, calculation trace, full evidence, and memo content. Exclusion is enforced server-side; free preview must not trigger paid AI generation. |
 | OQ-005 | Which marketplaces and formats are in MVP? | OPEN |
 | OQ-006 | Source of truth and refresh cadence for official royalty/cost rules | OPEN |
-| OQ-007 | Refund policy and entitlement behaviour on refund/reversal | **Closed (2026-12-13, ADR-018 Accepted):** Per-case `dossier_export` entitlement (covers eligible dossier exports across calculation runs, revisions, and regenerated dossier versions; no subscriptions or recurring billing). Verified refund revokes active entitlement with `revoke_reason = 'refund'`; verified reversal revokes with `revoke_reason = 'reversal'`. Case deletion requires `acknowledgePaidLoss = true` when an active entitlement exists, atomically revokes with `revoke_reason = 'case_deleted'`, expires eligible unpaid open orders, implies/initiates no refund, and blocks with `409 ERR-LIFE-001` if an order is `CAPTURE_REQUESTED`. Entitlements are granted only via canonical `settleCapture`, never from redirects or client data. |
+| OQ-007 | Refund policy and entitlement behaviour on refund/reversal | **Closed for historical one-time purchases (2026-12-13, ADR-018 Accepted); Superseded for new commercial offerings (2026-12-15, ADR-027 Proposed):** Historical per-case `dossier_export` entitlements (`orders`, `entitlements`) remain valid for previously purchased cases and governed by `ADR-018` (revoke on verified refund/reversal or case deletion with `acknowledgePaidLoss = true`, `settleCapture`-only grant). New commercial offerings are **subscription-only**; subscription refund, cancellation, grace-period, and entitlement policies are **OPEN** (`OQ-015`–`OQ-018`, `STEP-027`). |
 | OQ-008 | Is a concierge phase (manual dossiers) run before building billing? | OPEN |
 | OQ-009 | Tax/VAT handling for sales | OPEN — requires legal/tax advice |
 | OQ-010 | Account model: required sign-in before calculation, or anonymous until checkout? | **Closed (2026-11-26):** Visitors may run non-persistent calculations anonymously without signing in; sign-in is required before creating/saving a persistent business case or accessing persistent user-specific data. |
@@ -133,6 +134,10 @@ Priority key: **P0** = MVP-blocking, **P1** = MVP-desired, **P2** = post-MVP can
 | OQ-012 | Should deletion have an undo or cooling-off period? (Default proposal: none; explicit confirmation and paid-loss acknowledgement instead.) | OPEN |
 | OQ-013 | Is the Apache-2.0 licence the owner approved for the hackathon repository (2026-11-01) confirmed for the Nimphy repository? | OPEN — requires explicit decision |
 | OQ-014 | Confirm the carry-over candidates from the predecessor plan (AWS, Drizzle, row-level security, shadcn/ui; doc 01 R-3)? | OPEN — requires explicit decision |
+| OQ-015 | Subscription plans, pricing, `Free` calculation quota, `Creator` vs `Publisher` feature/usage boundaries, AI limits, trial availability, and discounts (monthly/annual prices in INR/USD; exact quotas/policies) | **OPEN — requires explicit owner decision** (`STEP-027`, `ADR-027`; do not invent prices or quotas) |
+| OQ-016 | Subscription lifecycle policies: billing-period boundary timezone, renewal retry schedule, grace-period duration, cancellation timing (period-end vs immediate), upgrade/downgrade proration, refund policy, and account-deletion interaction? | **OPEN — requires explicit owner decision** (`STEP-027`, `ADR-027`) |
+| OQ-017 | Reconciliation and retirement of legacy `STEP-025` PayPal Orders v2 code and any historical `ADR-018` records under the subscription-only model (`ADR-028`, `STEP-038`)? | **OPEN — requires explicit owner decision** (`STEP-027`, `STEP-038`) |
+| OQ-018 | Provider onboarding & eligibility (`STEP-026` external gate): India UPI AutoPay PSP selection (Cashfree vs Razorpay, including retry-policy & QR confirmation) and International PayPal Subscriptions API approval for India-based individual-operated business (or fallback/deferral)? | **OPEN — requires external owner onboarding & provider confirmation before `STEP-030`/`STEP-031`** (`STEP-026`, `ADR-027`) |
 
 ## 9. Prioritisation rationale
 

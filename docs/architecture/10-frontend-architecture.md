@@ -21,7 +21,7 @@ Single web app inside the monolith (`apps/web`). Server components for data-ligh
 | `/cases/[id]/runs/[runId]` | Results: scenarios, break-even, sensitivity, trace | owner |
 | `/cases/[id]/runs/[runId]/memo` | Memo view/generate | owner |
 | `/cases/[id]/runs/[runId]/dossier` | Preview, buy, export | owner |
-| `/checkout/return` | Post-PayPal landing: calls EP-023 once, then polls EP-017 (informational shell; carries no authority) | user |
+| `/checkout/return` | Legacy one-time checkout return (superseded by `ADR-027`; unimplemented in `STEP-025`, `EP-023` not built) | user |
 | `/account` | Data export, account deletion (confirmation, paid-loss acknowledgement) | user |
 | `/legal/terms`, `/legal/privacy` | Content **OPEN** (legal) | public |
 
@@ -88,12 +88,15 @@ Sign-in via provider (ADR-011 OPEN); post-sign-in redirect to intended page; ses
 
 ## 12. Payment UX
 
+> **Subscription-Only Commercial Notice (`ADR-028` `Accepted`, 2026-12-21; `ADR-027` `Proposed`):** Items 1–7 below document the legacy **`STEP-025` PayPal Orders v2 one-time checkout UX**, which is **unapproved** under the subscription-only commercial model (`Free`, `Creator`, `Publisher`; one-time purchases prohibited). `STEP-025` target scope is revised to **Subscription-First Commercial Foundation**, and legacy one-time checkout (`DossierCheckoutPanel`, `EP-015`, `EP-016`) is scheduled for retirement in `STEP-038` in favour of subscription checkout (`STEP-032`).
+
 1. User sees price from `GET /price-points/active`; no price is hard-coded.
 2. Click **Buy** → EP-016 (with `Idempotency-Key`) → redirect to the PayPal approval URL (order status `APPROVAL_PENDING`). A JS-SDK button that still calls EP-016 and EP-023 identically is possible (**OPEN** UI detail).
 3. Return to `/checkout/return?orderId=<local id>`: the page **ignores every PayPal-appended parameter**, calls `POST /orders/{id}/capture` (EP-023) exactly once, and shows the server's answer; it never shows success on its own.
 4. States follow the doc 08 §1 order vocabulary: `200 COMPLETED` → **paid** (entitlement active, export enabled); `202 CAPTURE_REQUESTED` → **confirming** (poll EP-017 with backoff using `retryAfterMs`; never re-issue capture with a new request); `409 ERR-PAY-005` → "You have not finished approving the payment at PayPal" with a button back to the approval URL; `FAILED` / `EXPIRED` → start a new order; `REFUNDED` / `REVERSED` → access revoked notice; long `CAPTURE_REQUESTED` → "still confirming; we will update your dossier page" with the order id for support.
 5. Abandoned approval (tab closed): the dossier page shows **Complete payment** while the order is `APPROVAL_PENDING`/`APPROVED` and within its TTL; it calls EP-023 for the same order, because the buyer is present. After expiry the user starts a new order.
 6. Copy never says "payment successful" until the server reports `COMPLETED`.
+7. **STEP-025 scope boundary & `ADR-027` disposition:** In `STEP-025`, `DossierCheckoutPanel` implemented steps 1–2 (`EP-015` price display, `EP-016` with `Idempotency-Key`, redirect to PayPal approval URL, and **Resume PayPal Approval** for an existing `APPROVAL_PENDING` order). Under the pre-pivot plan, `/checkout/return`, `EP-023` capture, and `EP-017` polling UI were originally deferred to the former `STEP-026`; `ADR-027` superseded that unimplemented one-time capture/polling plan in favor of subscription-only billing (`STEP-026` onboarding gate, `STEP-032` subscription UX, `STEP-035` subscription entitlement gating, and `STEP-038` retirement of `DossierCheckoutPanel`, `EP-015`, and `EP-016`).
 
 ## 13. Dossier preview and export
 

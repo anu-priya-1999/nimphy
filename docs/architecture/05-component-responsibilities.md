@@ -67,9 +67,9 @@ Related: [03](03-architecture-principles.md) (dependency rule), [06](06-database
 - **Security:** escape all untrusted user text, memo prose, evidence summaries, and `sourceRef` values in Markdown before rendering; render `sourceRef` as escaped plain text (never clickable links); PDFKit adapter enforces zero HTML interpretation, no remote resources, no browser rendering, no outbound network access, locally bundled licensed fonts, Unicode support, deterministic metadata, and controlled timestamps.
 - **Tests:** assembly invariant tests (run/memo/revision consistency, immutability, unreachable break-even, sensitivity order preservation), adversarial Markdown XSS/link/fence/heading injection tests, and byte-identical determinism + canonical hash tests.
 
-## M-07 `payments` (A + I)
+## M-07 `payments` (A + I) — Shared Commercial & Monetisation Layer
 
-- **Responsibility:** create PayPal orders (`createOrder`); perform the **single** PayPal capture (`captureOrder`, behind EP-023); settle payment facts from the three evidence sources (`settleCapture`, the only place an order becomes `COMPLETED`/`FAILED`/`REFUNDED`/`REVERSED` and the only place entitlements are granted or revoked); verify, persist, claim and process webhooks (inbox state machine, doc 08 §5); read PayPal's authoritative state (`resolveCapture`); reconcile and expire orders.
+- **Responsibility:** cross-cutting Commercial & Monetisation Layer operating on a **subscription-only** model (`Free`, `Creator`, `Publisher`; monthly/annual billing; one-time purchases prohibited per `ADR-028`). Covers `STEP-025` (revised to Subscription-First Commercial Foundation) and `STEP-026`–`STEP-039` (`ADR-027` `Proposed`: India UPI AutoPay + International PayPal Subscriptions, shared entitlements, metering, webhooks, reconciliation, and retirement of legacy Orders v2 code). Product pillars must not implement independent payment systems or couple directly to provider-specific behaviour.
 - **Inputs:** `userId`, `caseId`, price point, `orderId`; raw webhook bodies and headers.
 - **Outputs:** approval URL/order id; order and entitlement changes; domain events.
 - **Owned data:** `orders`, `payment_events`, `entitlements`, `price_points`.

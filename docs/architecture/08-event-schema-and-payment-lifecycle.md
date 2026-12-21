@@ -1,5 +1,7 @@
 # 08 — Event Schema and Payment Lifecycle
 
+> **Subscription-Only Commercial Direction Notice (2026-12-21; `ADR-028` Accepted, `ADR-027` Proposed):** Sections §1–§11 below document the legacy **PayPal Orders v2 one-time dossier purchase lifecycle** (`orders`, `payment_events`, `entitlements`, `settleCapture`) implemented in `STEP-024` and partially in the unapproved legacy `STEP-025` Orders v2 code. Under the **2026-12-21** owner-approved **subscription-only** commercial model (`ADR-028` Accepted; `Free`, `Creator`, `Publisher`), one-time purchases, per-dossier payments, and pay-per-export products are **explicitly prohibited**. `STEP-025` target scope is revised to **Subscription-First Commercial Foundation**, and legacy Orders v2 code is preserved untouched only for reconciliation and retirement in `STEP-029` and `STEP-038`. Sections **§12–§16** define the `STEP-025` transition assessment, historical record preservation, regional recurring provider strategy (India UPI AutoPay + International PayPal Subscriptions), independent Subscription / Recurring Payment / Merchant Settlement state machines, and unresolved subscription product decisions (`OQ-015`–`OQ-018`).
+
 Related: [06](06-database-architecture-and-schema.md) (`orders`, `payment_events`, `entitlements`, lock order), [07](07-api-architecture.md), [11](11-security-and-privacy-architecture.md), [18](18-architecture-decision-records.md) (ADR-019 webhook inbox, ADR-020 canonical capture, ADR-021 data lifecycle; ADR-008 superseded), [12](12-testing-and-ai-evaluation.md) §7.
 
 **Payment verification is a backend security boundary (INV-13).** A browser redirect or any browser-supplied value proves nothing. Payment facts are accepted only from three server-side, authenticated evidence sources (§4): our own capture call, a signature-verified webhook, or our own authenticated read from PayPal.
@@ -21,20 +23,22 @@ PayPal API behaviour was partly verified against developer.paypal.com on 2026-11
 
 ## 0. PayPal API facts and verification status
 
-| Fact used by this design | Status (checked 2026-11-04 against developer.paypal.com) |
+| Fact used by this design | Status (verified 2026-12-15 against `developer.paypal.com` & sandbox) |
 |---|---|
-| Capture is `POST /v2/checkout/orders/{id}/capture`; the buyer must have approved the order first; optional `PayPal-Request-Id` and `Prefer` headers; Bearer authentication | **Verified** (Orders v2 capture page) |
-| Repeating a request with the same `PayPal-Request-Id` returns the latest status of the earlier request instead of re-processing; the header is limited to 38 single-byte characters (UUID recommended); two simultaneous requests with one id: the first is processed, the second may fail; omitting the header duplicates the request | **Verified** (idempotency guideline page) |
-| How long PayPal stores a request id | **Not stated** ⇒ never relied on alone (§3.2 Q7) |
-| Server flow recommended by PayPal: server creates order; buyer redirected to approval URL; after return, server calls capture; `Show order details` can be called at any stage | **Verified** (Orders API integration page) |
-| Webhook verification: `POST /v1/notifications/verify-webhook-signature` with `transmission_id`, `transmission_time`, `cert_url`, `auth_algo`, `transmission_sig`, `webhook_id`, `webhook_event`; the event must be posted back exactly as received; incoming headers `paypal-transmission-id`, `paypal-transmission-time`, `paypal-cert-url`, `paypal-transmission-sig`; self-verification (CRC32 plus signature) is the alternative; postback verification is not supported for simulator mock events | **Verified** (webhooks integration page) |
-| Name and values of the verification response field (`verification_status`, `SUCCESS`) | **Unverified** (the pages read show only the request) |
-| Event names `CHECKOUT.ORDER.APPROVED`, `CHECKOUT.PAYMENT-APPROVAL.REVERSED`, `PAYMENT.CAPTURE.COMPLETED`, `.PENDING`, `.DECLINED` (Payments v2), `.DENIED` (Payments v1), `.REFUNDED`, `.REVERSED` | **Verified** (event names page) |
-| Delivery: any non-2xx is a failed delivery; up to 25 retries over 3 days; then marked Failed and resendable manually | **Verified** (webhooks page) |
-| How long an approved but uncaptured order stays capturable, and what PayPal does with it | **Not stated** ⇒ the 3-hour order TTL is an *Assumption — not yet validated*, enforced by us and checked by reads |
-| Where our own reference (`custom_id` / `reference_id`) and the PayPal order id appear in each webhook resource | **Unverified** ⇒ mapping has fallbacks and an alerting path (§5.3); fixtures from real sandbox events are mandatory at STEP-027 |
-| Exact error identifier for "order already captured" | **Unverified** ⇒ detect by re-reading the order, never by matching an error string |
-| Token endpoint and API host per environment | Sandbox token URL seen on the capture page; live host not checked ⇒ base URL is configuration (`PAYPAL_ENV`), verified at STEP-025 |
+| OAuth2 client-credentials: `POST /v1/oauth2/token` (`Basic` auth with `client_id:client_secret`, `grant_type=client_credentials`) returns `{ access_token, token_type: "Bearer", expires_in }` (~32,000s); sandbox host is `https://api-m.sandbox.paypal.com`, live host is `https://api-m.paypal.com` | **Verified** (`developer.paypal.com/api/rest/authentication/`) |
+| Create order: `POST /v2/checkout/orders` with `Bearer` token, `PayPal-Request-Id`, `Prefer: return=representation`, `intent: "CAPTURE"`, `purchase_units[].amount.{currency_code, value}` returns `201 Created` (or `200 OK` on idempotent replay) with `id`, `status` (`CREATED` or `PAYER_ACTION_REQUIRED`), and `links[]` containing `rel: "approve"` or `"payer-action"` | **Verified** (`developer.paypal.com/docs/api/orders/v2/#orders_create`) |
+| Read order: `GET /v2/checkout/orders/{id}` returns `200 OK` with `id`, `status` (`CREATED`, `SAVED`, `APPROVED`, `VOIDED`, `COMPLETED`, `PAYER_ACTION_REQUIRED`), `intent`, `purchase_units[]` (`reference_id`, `custom_id`, `amount`, `payee`, `payments.captures[]`), and `links[]` | **Verified** (`developer.paypal.com/docs/api/orders/v2/#orders_get`) |
+| Capture: `POST /v2/checkout/orders/{id}/capture`; buyer must have approved first; `PayPal-Request-Id` and `Prefer: return=representation` headers; Bearer auth; returns `id`, `status`, and `purchase_units[0].payments.captures[0]` (`id`, `status`, `amount`, `final_capture`) | **Verified** (`developer.paypal.com/docs/api/orders/v2/#orders_capture`) |
+| Repeating a request with the same `PayPal-Request-Id` returns the latest status of the earlier request instead of re-processing; UUIDv5 (36 chars, `<= 38` chars) is supported; two simultaneous requests with one id: the first is processed, the second may fail (`409`); omitting the header duplicates the request | **Verified** (`developer.paypal.com/api/rest/reference/idempotency/`) |
+| How long PayPal stores `PayPal-Request-Id` | **Verified as endpoint-dependent (default 6 hours for Orders v2; 3h–72h across v2 endpoints; 30 days for v1)** ⇒ never relied on alone beyond short retries (§3.2 Q7). If local Tx B fails after a remote create and retries occur after PayPal's retention expires, PayPal will create a new remote order ID; our local `orders_one_open_per_case` index and `expires_at` (180 min) prevent duplicate local orders |
+| Server flow recommended by PayPal: server creates order; buyer redirected to approval URL; after return, server calls capture; `Show order details` can be called at any stage | **Verified** (`developer.paypal.com/docs/checkout/standard/integrate/`) |
+| Webhook verification: `POST /v1/notifications/verify-webhook-signature` with `auth_algo`, `cert_url`, `transmission_id`, `transmission_sig`, `transmission_time`, `webhook_id`, `webhook_event` (exact raw JSON body object); incoming headers `PAYPAL-TRANSMISSION-ID`, `PAYPAL-TRANSMISSION-TIME`, `PAYPAL-CERT-URL`, `PAYPAL-AUTH-ALGO`, `PAYPAL-TRANSMISSION-SIG`; postback verification is not supported for simulator mock events | **Verified** (`developer.paypal.com/docs/api/webhooks/v1/#verify-webhook-signature_post`) |
+| Name and values of the webhook verification response field: `verification_status` with values `"SUCCESS"` \| `"FAILURE"` | **Verified** (`developer.paypal.com/docs/api/webhooks/v1/#verify-webhook-signature_post`) |
+| Event names `CHECKOUT.ORDER.APPROVED`, `CHECKOUT.PAYMENT-APPROVAL.REVERSED`, `PAYMENT.CAPTURE.COMPLETED`, `.PENDING`, `.DECLINED` (Payments v2), `.DENIED` (Payments v1), `.REFUNDED`, `.REVERSED` | **Verified** (`developer.paypal.com/api/rest/webhooks/event-names/`) |
+| Delivery: any non-2xx is a failed delivery; up to 25 retries over 3 days; then marked Failed and resendable manually | **Verified** (`developer.paypal.com/api/rest/webhooks/`) |
+| How long an approved but uncaptured order stays capturable, and what PayPal does with it | **Not stated** ⇒ the 3-hour order TTL (`180` min) is an *Assumption — not yet validated*, enforced by us and checked by reads |
+| Where our own reference (`custom_id` / `reference_id`) and the PayPal order id appear in each live webhook resource payload | **Unverified** ⇒ mapping has fallbacks and an alerting path (§5.3); fixtures from real sandbox events are mandatory at STEP-027 |
+| Exact error identifier for "order already captured" (`422 ORDER_ALREADY_CAPTURED`) | **Partially verified in docs (`422 ORDER_ALREADY_CAPTURED`) — unexercised in live sandbox** ⇒ still detect by re-reading the order (`getOrder`), never by matching an error string alone |
 
 ## 1. State vocabulary (single owner of these names)
 
@@ -506,4 +510,205 @@ Webhook processing:
 | Nullable/`SET NULL` case links, `RESTRICT` user links, tombstoned `app_users` | doc 06 §6, §8 | Deletion without losing payment records |
 | Lock order `case → order → payment_event` | doc 06 §7 | Deadlock avoidance |
 
-No other tables are introduced.
+No other tables are introduced (for legacy one-time `STEP-024`–`STEP-025` scope).
+
+---
+
+## 12. STEP-025 Inspection & Reuse-vs-Replacement Assessment (`ADR-027`)
+
+An inspection of the local `STEP-025` implementation (no code modified in this documentation pass) confirms it implements **PayPal Orders v2** one-time dossier checkout up to sandbox order creation:
+
+### 12.1 Inspected `STEP-025` Inventory
+- **`@nimphy/payments` (`packages/payments/src/`):**
+  - `errors/payment-error.ts`: `PaymentError` base class (`redactString` scrubbing) + `PaymentConfigError`, `PayPalAuthError`, `PayPalUnavailableError`, `PayPalRequestRejectedError`, `PayPalResponseInvalidError`.
+  - `paypal/uuidv5.ts`: Pure TypeScript SHA-1 + RFC 4122/9562 UUIDv5 (`computeUuidV5`, `derivePayPalCreateOrderRequestId`, `derivePayPalCaptureOrderRequestId`), `PAYPAL_REQUEST_ID_MAX_LENGTH = 38`.
+  - `paypal/port.ts`: `PayPalPort` (`createOrder`, `getOrder`, `captureOrder`, `verifyWebhookSignature`), `formatMinorUnitsForPayPal`, `parsePayPalAmountToMinorUnits`.
+  - `paypal/fake-adapter.ts`: `FakePayPalAdapter` with `PayPal-Request-Id` idempotency simulation, `approveOrder` test helper, call recording, and failure-mode injection.
+  - (From `STEP-024`) `order-state-machine.ts`, `settle-capture.ts`, `webhook-backoff.ts`, `types.ts`.
+- **`@nimphy/persistence` (`packages/persistence/src/payments/`):**
+  - `order-repository.ts`: `PgOrderRepository` (`listActivePricePoints`, `beginCreateOrderTx`, `completeCreateOrderTx`, `failCreateOrderTx`, `getOrderByIdForUser`, `getLatestOpenOrderForCaseForUser`, `hasActiveEntitlementForCaseForUser`) over Migration `007_payments_schema.sql`.
+  - `payment-event-claim.ts`: `claimPaymentEventForProcessing`, `fetchDuePaymentEventIds` (`FOR UPDATE SKIP LOCKED`).
+- **`@nimphy/web` (`apps/web/`):**
+  - `lib/payments/paypal-config.ts`: `resolvePayPalSandboxConfigFromEnv`, `isCheckoutFeatureEnabled`, `buildPayPalSandboxApprovalUrl`.
+  - `lib/payments/paypal-sandbox-adapter.ts`: `PayPalSandboxAdapter` (OAuth2 client-credentials with in-memory token cache and single-flight `inFlightTokenPromise`, `fetchWithTimeout`, 401 refresh-and-retry, error metadata sanitization, Orders v2 + Webhooks v1 HTTP calls).
+  - `lib/payments/use-cases.ts`, `handlers.ts`, `validation.ts`: `EP-015` (`GET /api/v1/price-points/active`), `EP-016` (`POST /api/v1/cases/[caseId]/orders`), `EP-017` (`GET /api/v1/orders/[orderId]`).
+  - `components/domain/dossier-checkout-panel.tsx`, `lib/api/client.ts` (`createOrderApi`), `app/cases/[id]/runs/[runId]/dossier/page.tsx`, `components/domain/dossier-preview-view.tsx`.
+- **Tests inspected:** `packages/payments/src/**/*.test.ts`, `apps/web/lib/payments/payments-api.test.ts`, `apps/web/lib/payments/paypal-sandbox-adapter.test.ts`, `tests/db/step-024-payments-schema.db.test.ts`, `tests/db/step-025-orders-repository.db.test.ts`.
+
+### 12.2 Reuse-vs-Replacement Recommendation
+**Recommendation: Option 2 — Extract selected shared infrastructure into reusable payment-provider components before retiring the legacy one-time checkout UX (`STEP-038`), while keeping `STEP-025` as an accurate historical record.**
+
+| Component | Classification | Rationale & Disposition |
+|---|---|---|
+| `PaymentError` base class, `PaymentConfigError`, & `redactString` scrubbing (`errors/payment-error.ts`) | **Retain & generalize** | Extract provider-neutral `PaymentError`, `PaymentConfigError`, and `redactString` scrubbing into shared payment contracts; keep PayPal-specific error subclasses (`PayPalAuthError`, `PayPalUnavailableError`, `PayPalRequestRejectedError`, `PayPalResponseInvalidError`) and HTTP error mapping inside the PayPal adapter/module. |
+| `PayPalSandboxAdapter` OAuth2 single-flight cache, 401 retry, `sanitizePayPalErrorMetadata`, & `verifyWebhookSignature` | **Retain (PayPal-only); extract `fetchWithTimeout` only** | OAuth2 client-credentials token caching, 401 refresh-and-retry, PayPal error metadata sanitization, and Webhooks v1 `/v1/notifications/verify-webhook-signature` apply **only** to PayPal (Orders v2 and PayPal Subscriptions). Only a generic `fetchWithTimeout` helper is provider-neutral. Cashfree and Razorpay use API-key/secret auth and raw-body HMAC webhook verification—do not force them into PayPal's OAuth/postback implementation. |
+| `computeUuidV5` (`paypal/uuidv5.ts`) | **Retain & generalize (`computeUuidV5` only)** | Pure TypeScript RFC 4122/9562 `computeUuidV5` is genuinely provider-neutral UUID functionality. Keep `NIMPHY_PAYPAL_REQUEST_NAMESPACE`, `PAYPAL_REQUEST_ID_MAX_LENGTH = 38`, `derivePayPalCreateOrderRequestId`, and `derivePayPalCaptureOrderRequestId` **PayPal-specific**. |
+| `webhook-backoff.ts` & `payment_events` claim/lease (`payment-event-claim.ts`) | **Retain & generalize** | Retry-safe inbox, `FOR UPDATE SKIP LOCKED` sweeper, and `FAILED_TERMINAL` semantics are directly reusable for recurring webhook events. |
+| `createOrder`, `getOrder`, `captureOrder`, `approvalUrl` (`PayPalPort` Orders v2) | **Legacy-only (do not reuse for subscriptions)** | Orders v2 one-time capture is **not** subscription support. PayPal Subscriptions uses Products, Plans, Subscriptions, and `BILLING.SUBSCRIPTION.*` / `PAYMENT.SALE.*` webhooks. |
+| `orders`, `price_points`, `entitlements` (per-case), `settleCapture`, `order-state-machine.ts` | **Legacy-only (preserve, do not overload)** | Preserved read-only/historical for existing one-time purchases; recurring billing uses a separate subscription aggregate and subscription-entitlement model (§15). |
+| `EP-015`, `EP-016`, `EP-017`, `DossierCheckoutPanel` | **Retire after subscription checkout ships (`STEP-038`)** | Customer-facing one-time checkout is retired once subscription checkout is live; historical order/entitlement lookup remains supported for past purchasers. |
+
+---
+
+## 13. Historical One-Time Purchase Preservation Strategy
+
+1. **No deletion or mutation of history:** Historical `orders`, `payment_events`, and `entitlements` rows (Migration `007`) are never deleted or retroactively altered. `payment_events` immutability triggers remain active.
+2. **No silent reinterpretation:** Historical per-case `entitlements` (`scope = 'dossier_export'`, `order_id UNIQUE`) are **not** converted into subscriptions. They remain valid for their specific `case_id` under `ADR-018` until revoked (`refund`, `reversal`, `case_deleted`, `account_deleted`, or `operator`).
+3. **Transition handling for open/pending legacy orders (verified against `STEP-024`/`STEP-025` code):**
+   - **Current codebase reality:** `settleCapture` (`packages/payments/src/settle-capture.ts`) and `evaluateOrderTransition` (`packages/payments/src/order-state-machine.ts`) are pure functions only; `PgOrderRepository` (`packages/persistence/src/payments/order-repository.ts`) sets `expires_at` on `CREATED` insert, **but no `resolveCapture` use-case, `captureOrder` (`EP-023`) use-case, webhook intake, or TTL/expiry worker (`expireOrders`) is implemented in `STEP-024`/`STEP-025`**.
+   - **No blind expiry of potentially paid orders:** Remaining `CREATED` orders (never sent to PayPal) may be marked `EXPIRED` once `expires_at` passes, **but `APPROVAL_PENDING`, `APPROVED`, and `CAPTURE_REQUESTED` orders must NOT be blindly expired solely by `expires_at` without first inspecting their remote PayPal state** (via read-only `PayPalPort.getOrder`), in case a customer approved or completed payment at PayPal.
+   - **Read-only remote reconciliation:** Any reconciliation (`resolveCapture` + `settleCapture`) is **strictly read-only against PayPal** (`GET` order details; never initiating a new capture) and mutates local `orders`/`entitlements` state only from verified PayPal evidence. No new one-time orders may be created once retired (`STEP-038`).
+4. **Separate subscription tables:** New subscription tables (`subscription_plans`, `subscriptions`, `recurring_payments`, `subscription_entitlements`, `settlement_records`, and generalized `webhook_events` or provider-scoped inbox) are introduced in new migrations without forcing recurring lifecycles into `orders.status`.
+
+---
+
+## 14. Multi-Provider Strategy & Eligibility Evaluation (Audited 2026-12-16)
+
+> **Critical rule:** Public API documentation does **not** establish merchant eligibility. Do not assume existing PayPal Orders v2 sandbox credentials grant PayPal Subscriptions API access, and do not assume Cashfree, Razorpay, or PayPal onboarding/UPI AutoPay enablement is approved for this specific India-based individual-operated business. All provider selections, rates, and retry counts remain **conditional on actual merchant onboarding and written/sandbox confirmation (`STEP-026` / `OQ-018`)**.
+
+### 14.1 Regulatory Baseline — RBI Digital Payments – E-Mandate Framework, 2026
+
+- **Official Source:** Reserve Bank of India (RBI) — *Digital Payments – E-Mandate Framework, 2026* (`https://www.rbi.org.in/`), issued and effective **April 21, 2026** (consolidating prior recurring-transaction directions across cards, Prepaid Payment Instruments (PPIs), and UPI).
+- **Applicable Requirements for Nimphy (Ordinary SaaS Subscription):**
+  - **Initial Registration & First-Debit AFA:** One-time e-mandate registration and the first recurring transaction require Additional Factor of Authentication (AFA).
+  - **₹15,000 General Threshold Without Additional AFA:** Subsequent recurring debits up to **₹15,000 per transaction** may be processed automatically without additional AFA. Transactions above ₹15,000 require AFA. This is an AFA threshold, **not** an absolute SaaS transaction or subscription-price ceiling. *(Note: The ₹1 lakh exceptions apply only to the specified categories in the RBI framework—such as mutual fund subscriptions, insurance premiums, and credit-card bill payments—and **do NOT apply** to ordinary SaaS subscriptions such as Nimphy.)*
+  - **24-Hour Pre-Debit Notification:** Customers must receive a pre-debit notification **at least 24 hours prior** to each scheduled debit, specifying merchant name, transaction amount, debit date, and reference details, enabling customer opt-out, modification, or mandate revocation prior to debit.
+- **Regulatory Requirements vs Provider-Specific Responsibilities:**
+  - *Regulatory obligations (RBI / NPCI):* Mandate registration AFA, ₹15,000 general per-transaction threshold for recurring transactions without additional AFA (transactions above ₹15,000 require AFA; ₹1 lakh exceptions apply only to specified RBI categories, not ordinary SaaS), ≥24-hour pre-debit notification, and customer right to pause/modify/revoke mandates in their UPI/issuer app.
+  - *Provider-specific conditions and responsibilities (Cashfree / Razorpay):* Separately from RBI's AFA threshold, Cashfree (and Razorpay) impose their own mandate-registration and merchant-account enablement conditions (KYC, UPI AutoPay feature enablement, and PSP-level mandate/checkout configurations). Providers also determine how NPCI UPI AutoPay mandate creation is executed (hosted vs seamless vs dynamic QR), whether pre-debit notifications are dispatched automatically or exposed via webhooks/APIs (e.g., Cashfree `SUBSCRIPTION_PAYMENT_NOTIFICATION_INITIATED`; Razorpay ~24h pre-debit dispatch), and how retry windows, webhooks, and `ON_HOLD` / `halted` transitions behave. Nimphy must track PSP mandate/notification state without hardcoding unverified PSP internals.
+
+### 14.2 India — UPI AutoPay (Cashfree vs Razorpay)
+
+**Target:** Automatic recurring billing (monthly and annual, **INR**) via **UPI AutoPay mandates** (NPCI recurring infrastructure)—**not** static UPI QR codes or manual one-time UPI payments on every renewal. A dynamic QR may be used for initial mandate authorization *only* if the chosen PSP explicitly supports UPI AutoPay mandate authorization via dynamic QR.
+
+| Criterion | Cashfree (Subscriptions / UPI AutoPay) | Razorpay (Subscriptions / UPI AutoPay) | Eligibility / Confirmation Status |
+|---|---|---|---|
+| **Public capability vs business approval** | Public docs cover individual/freelancer & sole-proprietorship KYC (PAN, Aadhaar/OVD, bank account; GSTIN/Udyam/Trade License conditional). | Public docs cover individual & sole-proprietorship KYC (PAN, Aadhaar, bank account); requires live website with pricing, ToS, Privacy, Refund/Cancellation Policy, and contact details. | **Conditional:** Public capability verified `2026-12-16`; approval for Nimphy's individual-operated business **unverified until `STEP-026` KYC**. |
+| **UPI AutoPay enablement & currency** | **INR** only; Periodic & On-Demand subscriptions via Hosted Checkout or Seamless API; subject to Cashfree's separate mandate-registration and merchant-account enablement conditions (distinct from RBI's ₹15,000 per-transaction AFA-free threshold, above which AFA is required). | **INR** only; **not enabled by default** on standard checkouts—must be explicitly requested/enabled for Test & Live modes; subject to Razorpay's account enablement conditions and RBI's ₹15,000 per-transaction AFA-free threshold (above which AFA is required). | **Requires provider confirmation** during onboarding (`STEP-026`). |
+| **Payment schedules** | Weekly, monthly, yearly (Periodic) or On-Demand. | Daily, weekly, monthly, quarterly, yearly. | **Verified in public docs** (`2026-12-16`). |
+| **Mandate authorisation & QR flows** | Create Plan → Create Subscription (`upi`) → customer authorizes via UPI PIN in UPI app. **Dynamic QR for mandate auth requires explicit PSP confirmation.** | Create Plan → Create Subscription → customer authorizes mandate in UPI app (often with initial ₹1 or first-cycle auth). **Dynamic QR** supported on Standard Checkout for UPI AutoPay mandate setup (`qr_code.*` webhooks). | **Verified in public docs**; exact UX flows **require sandbox verification**. |
+| **Pre-debit notification (RBI 2026)** | Emits `SUBSCRIPTION_PAYMENT_NOTIFICATION_INITIATED` prior to scheduled debit per RBI e-mandate rules. | Dispatches RBI-compliant pre-debit notification ~24 hours prior to scheduled debit. | **Verified in public docs**; exact timing/payloads **require sandbox verification**. |
+| **Pause / revoke / cancel** | Merchant dashboard/API pause & cancel; customer UPI app pause/revoke relayed asynchronously via `SUBSCRIPTION_STATUS_CHANGED`. | Merchant dashboard/API pause/resume/cancel (`cancel_at_cycle_end: 1`); customer-initiated UPI app pause can only be resumed by customer; cancelled subscriptions cannot be restarted. | **Verified in public docs** (`2026-12-16`). |
+| **Webhooks & signature verification** | `SUBSCRIPTION_STATUS_CHANGED`, `SUBSCRIPTION_AUTH_STATUS`, `SUBSCRIPTION_PAYMENT_NOTIFICATION_INITIATED`, `SUBSCRIPTION_PAYMENT_SUCCESS`, `SUBSCRIPTION_PAYMENT_FAILED`, `SUBSCRIPTION_PAYMENT_CANCELLED`; verify `x-webhook-signature`. | `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.paused`, `subscription.resumed`, `subscription.cancelled`; verify `X-Razorpay-Signature` (HMAC-SHA256 on raw body). | **Verified in public docs**; raw-body handling & fixtures **must be verified in sandbox**. |
+| **Retry behaviour (API default vs marketing claim)** | **Default API policy vs broader marketing claim:** Cashfree's Subscriptions / UPI AutoPay API docs specify a default **`1 + 3` retry policy** (initial attempt plus **up to three automated retries** for eligible temporary failures, moving to `ON_HOLD` if exhausted; eNACH/cards do not auto-retry), whereas Cashfree's broader marketing/product pages claim **up to nine retries**. **Do not hard-code nine retries into Nimphy**; confirm the exact enabled retry policy during `STEP-026`. | Automated smart retries within NPCI limits (`subscription.pending` → `subscription.halted` when exhausted). | **Provider-confirmation dependency (`STEP-026`):** Confirm exact Cashfree/Razorpay retry schedule and configurability before ratifying `OQ-016` grace period (`STEP-027`). |
+| **Settlement, fees & reconciliation** | Settled to verified Indian bank account per merchant-specific settlement cycle; TDR/fees per merchant contract. | Merchant-specific settlement cycle (often T+1/custom); TDR + applicable fees per payment mode. | **Unverified:** Do not invent rates, TDR, or settlement SLAs; confirm during onboarding (`STEP-026`). |
+
+**Official Sources (verified 2026-12-16):**
+- RBI Digital Payments – E-Mandate Framework, 2026 (issued April 21, 2026): `https://www.rbi.org.in/`
+- Cashfree Subscriptions & UPI AutoPay docs: `https://www.cashfree.com/docs/payments/subscription/overview`, `https://www.cashfree.com/docs/payments/subscription/upi-autopay`, `https://www.cashfree.com/upi-autopay/`
+- Razorpay Subscriptions & UPI AutoPay docs: `https://razorpay.com/docs/payments/subscriptions/`, `https://razorpay.com/docs/payments/subscriptions/upi-autopay/`
+
+### 14.3 International — PayPal Subscriptions (India-Based Individual-Operated Business)
+
+| Criterion | Findings (Verified 2026-12-16) | Eligibility / Confirmation Dependency |
+|---|---|---|
+| **Public capability vs business approval** | PayPal India supports Business accounts classified as "Individual" (freelancers/consultants, personal PAN) or "Sole Proprietorship" (GSTIN/Udyam/trade proof). | **Conditional:** Requires live PayPal India Business KYC completion and explicit **Subscriptions API / underwriting approval** (`STEP-026`). |
+| **Supported currencies & INR restriction** | Supports eligible **international foreign currencies** (e.g., USD, EUR, GBP); **INR is NOT supported** in the PayPal Subscriptions API. PayPal India supports **international cross-border exports only** (no domestic INR-to-INR transfers). | **Verified** (`developer.paypal.com/docs/subscriptions/`). Domestic India must use UPI AutoPay. |
+| **Payment schedules & mandate authorisation** | Catalog Products (`POST /v1/catalogs/products`), Billing Plans (`POST /v1/billing/plans` — monthly/annual), and Subscriptions (`POST /v1/billing/subscriptions` + JS SDK `&vault=true`); buyer approves subscription in PayPal flow. No UPI QR flow. | **UNVERIFIED for Nimphy's account:** Existing Orders v2 credentials do **not** guarantee live Subscriptions API access. |
+| **BN-code (`PayPal-Partner-Attribution-Id`)** | Required for multi-party/platform partner integrations; not typically required for direct first-party merchant calls unless PayPal onboarding specifies a partner/BN flow. | **Requires PayPal confirmation** during merchant onboarding (`STEP-026`). |
+| **Webhooks, retries & failure handling** | `BILLING.PLAN.*`, `BILLING.SUBSCRIPTION.CREATED`, `.ACTIVATED`, `.UPDATED`, `.CANCELLED`, `.SUSPENDED`, `.EXPIRED`, `.PAYMENT.FAILED`, plus `PAYMENT.SALE.COMPLETED`, `PAYMENT.SALE.REFUNDED` (linked via `billing_agreement_id`); verified via `POST /v1/notifications/verify-webhook-signature`. Plan `payment_preferences` govern failed payment retries/thresholds. | **Verified in public docs**; exact live India sandbox/production payload fields and retry defaults **must be captured in fixtures**. |
+| **Export compliance & INR settlement** | Foreign currency receipts auto-sweep to linked Indian bank account in INR; requires **RBI Purpose Code** (e.g., `P0802` / `P0803` / `P1007` per CA/service classification) and **Monthly Digital FIRA / FIRC** for tax/GST export proof. | **Verified general PayPal India rules**; exact Purpose Code, FX markup, cross-border fee tier, and payout timing **require PayPal + CA confirmation** (do not invent rates). |
+| **Fallback if unavailable** | If PayPal Subscriptions is not approved for Nimphy's individual-operated Indian entity, **defer international subscription sales** until an eligible international Merchant-of-Record or recurring PSP (e.g., Paddle, Lemon Squeezy, Stripe India invite/global entity, or Razorpay international cards if approved) is evaluated and approved. **Never silently substitute one-time transactions.** | Explicit product/architecture gate (`STEP-026`). |
+
+**Official Sources (verified 2026-12-16):**
+- PayPal Subscriptions API: `https://developer.paypal.com/docs/subscriptions/`
+- PayPal Webhooks Event Names: `https://developer.paypal.com/api/rest/webhooks/event-names/`
+- PayPal India Business & KYC: `https://www.paypal.com/in/webapps/mpp/know-your-customer`, `https://www.paypal.com/in/business`
+
+---
+
+## 15. Independent State Machines: Subscription, Recurring Payment & Merchant Settlement
+
+### 15.1 Separation Invariant
+A customer's successful recurring payment is **not** the same event as money reaching Nimphy's Indian bank account.
+- **Access invariant:** User entitlement/access follows **verified Subscription + Recurring Payment state** and the documented access policy—**never** Merchant Settlement status.
+- **No fixed settlement SLA:** Nimphy must not promise a fixed bank settlement time (e.g., T+1/T+2) in product or financial reporting until the chosen PSP confirms merchant-specific settlement terms.
+
+### 15.2 Subscription State Machine (`subscriptions.status`)
+
+States: `CREATED`, `AUTHORIZATION_PENDING`, `ACTIVE`, `RENEWAL_DUE`, `PAST_DUE`, `RETRY_PENDING`, `GRACE_PERIOD`, `CANCELLED_AT_PERIOD_END`, `CANCELLED_IMMEDIATELY` *(if supported and chosen)*, `EXPIRED`, `SUSPENDED_OR_REVOKED`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> CREATED: server creates local subscription
+  CREATED --> AUTHORIZATION_PENDING: PSP mandate/subscription session created
+  CREATED --> EXPIRED: abandoned before PSP session / TTL
+  AUTHORIZATION_PENDING --> ACTIVE: mandate authorized + initial cycle verified
+  AUTHORIZATION_PENDING --> EXPIRED: authorization TTL expired or abandoned
+  AUTHORIZATION_PENDING --> SUSPENDED_OR_REVOKED: authorization rejected or mandate revoked
+  ACTIVE --> RENEWAL_DUE: billing period boundary reached
+  ACTIVE --> CANCELLED_AT_PERIOD_END: user/merchant cancels at period end
+  ACTIVE --> CANCELLED_IMMEDIATELY: immediate cancel (if supported & chosen)
+  ACTIVE --> SUSPENDED_OR_REVOKED: customer revokes UPI mandate / PSP suspends
+  RENEWAL_DUE --> ACTIVE: recurring payment SUCCESSFUL
+  RENEWAL_DUE --> PAST_DUE: scheduled debit missed/failed
+  PAST_DUE --> RETRY_PENDING: provider/system retry scheduled
+  RETRY_PENDING --> ACTIVE: retry payment SUCCESSFUL
+  RETRY_PENDING --> GRACE_PERIOD: retries exhausted, grace policy active
+  RETRY_PENDING --> SUSPENDED_OR_REVOKED: hard failure / mandate revoked
+  GRACE_PERIOD --> ACTIVE: late payment SUCCESSFUL
+  GRACE_PERIOD --> EXPIRED: grace period elapsed unpaid
+  CANCELLED_AT_PERIOD_END --> EXPIRED: current paid period ends
+  CANCELLED_AT_PERIOD_END --> SUSPENDED_OR_REVOKED: mandate revoked/charged back
+  CANCELLED_IMMEDIATELY --> [*]
+  EXPIRED --> [*]
+  SUSPENDED_OR_REVOKED --> [*]
+```
+
+### 15.3 Recurring Payment State Machine (`recurring_payments.status`)
+
+States: `INITIATED`, `PENDING`, `SUCCESSFUL`, `FAILED`, `REVERSED`, `REFUNDED`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> INITIATED: cycle debit or initial charge created
+  INITIATED --> PENDING: submitted to PSP / NPCI pre-debit or processing
+  INITIATED --> FAILED: immediate provider rejection
+  PENDING --> SUCCESSFUL: verified charge/sale completed
+  PENDING --> FAILED: debit failed / declined / expired
+  SUCCESSFUL --> REFUNDED: verified full/partial refund
+  SUCCESSFUL --> REVERSED: verified chargeback / dispute reversal
+  FAILED --> [*]
+  REFUNDED --> [*]
+  REVERSED --> [*]
+```
+
+### 15.4 Merchant Settlement State Machine (`settlement_records.status`)
+
+States: `SETTLEMENT_PENDING`, `SETTLEMENT_COMPLETED`, `SETTLEMENT_DELAYED_OR_HELD`, `SETTLEMENT_FAILED`, `RECONCILED_OR_DISCREPANT`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> SETTLEMENT_PENDING: recurring payment SUCCESSFUL awaiting PSP payout
+  SETTLEMENT_PENDING --> SETTLEMENT_COMPLETED: PSP payout/UTR credited to bank
+  SETTLEMENT_PENDING --> SETTLEMENT_DELAYED_OR_HELD: PSP reserve, compliance hold, or FX delay
+  SETTLEMENT_PENDING --> SETTLEMENT_FAILED: payout bounced / bank rejection
+  SETTLEMENT_DELAYED_OR_HELD --> SETTLEMENT_COMPLETED: hold released and settled
+  SETTLEMENT_DELAYED_OR_HELD --> SETTLEMENT_FAILED: payout failed after hold
+  SETTLEMENT_FAILED --> SETTLEMENT_PENDING: PSP re-initiates payout
+  SETTLEMENT_COMPLETED --> RECONCILED_OR_DISCREPANT: internal ledger vs PSP statement/FIRA check
+  RECONCILED_OR_DISCREPANT --> [*]
+```
+
+**Modeled settlement fields (where provided by PSP):** `gross_amount_minor`, `gross_currency`, `provider_fee_minor`, `tax_or_deduction_minor`, `fx_rate` (exact decimal string), `net_settlement_minor`, `settlement_currency` (e.g., `INR`), `provider_payment_ref`, `provider_payout_ref` / UTR, `expected_settlement_date`, `actual_settlement_date`, `settlement_status`, `reconciliation_diff_minor`, and `reconciliation_notes`.
+
+---
+
+## 16. Subscription Product & Entitlement Policy (Defaults vs Unresolved Owner Decisions)
+
+| Policy Area | Proposed Default (Non-Binding) | Owner Decision Status |
+|---|---|---|
+| **Free plan vs paid plans** | Keep existing free dossier preview (`EP-013`, `OQ-004`) as free tier; paid subscription unlocks full dossier exports & AI memos. | **OPEN** — owner must confirm tier structure (`OQ-015`). |
+| **Monthly & annual billing** | Both monthly and annual intervals supported in INR (India UPI AutoPay) and foreign currency (PayPal Subscriptions). | **Confirmed direction**; exact prices **OPEN** (`OQ-015`). |
+| **Plan entitlements & usage limits** | Paid subscription grants access to full dossier exports across all eligible user-owned cases; usage limits (active cases, monthly AI memos, PDF exports) configurable server-side. | **OPEN** — owner must set exact quotas/limits (`OQ-015`). |
+| **Access across eligible cases/exports** | Default: subscription covers all active cases owned by the subscriber (unlike legacy per-case `ADR-018`). | **OPEN** — owner confirmation required (`OQ-015`). |
+| **Trial availability** | Default: no free trial at launch (free preview `EP-013` serves evaluation); optional trial only if provider/tax/abuse rules allow. | **OPEN** — owner decision required (`OQ-015`). |
+| **Billing-period boundaries & timezone** | Store all period boundaries in **UTC** (`timestamptz`) for ledger precision; display in user/region timezone; align renewal anchor to subscription activation timestamp. | **OPEN** — owner confirmation required (`OQ-016`). |
+| **Renewal retries & grace period** | Follow PSP retry window (Cashfree/Razorpay/PayPal) + configurable grace period (`GRACE_PERIOD`) before `EXPIRED`. | **OPEN** — exact grace days **OPEN** (`OQ-016`). |
+| **Cancellation & access expiry** | Default: cancel at period end (`CANCELLED_AT_PERIOD_END`), preserving paid access until period end; immediate cancel only for fraud/chargeback/account deletion. | **OPEN** — owner decision required (`OQ-016`). |
+| **Upgrade / downgrade & proration** | Default: defer mid-cycle proration at MVP (apply plan changes at next renewal or upgrade immediately only if PSP natively supports it without manual credit math). | **OPEN** — owner decision required (`OQ-016`). |
+| **Refunds** | No automated self-serve refunds; verified refunds/reversals revoke subscription entitlement (`SUSPENDED_OR_REVOKED`) per `OQ-016`. | **OPEN** — legal/owner policy required (`OQ-016`). |
+| **Failed payment recovery** | Dunning banner in UI + PSP smart retries + update-mandate/re-subscribe flow. | **OPEN** — exact dunning UX/copy **OPEN** (`OQ-016`). |
+| **Account deletion & cancellation** | Two-phase account deletion (`ADR-021`) must cancel active PSP subscription/mandate before tombstoning `app_users` and retain minimized subscription/payment/settlement ledger. | **OPEN** — owner & legal confirmation required (`OQ-016`, `OQ-011`). |
+| **Existing one-time purchaser treatment** | Preserve active `ADR-018` per-case `dossier_export` entitlements for previously purchased cases indefinitely (subject to `ADR-018` revocation rules). | **OPEN** — owner confirmation required (`OQ-017`). |
+| **Provider switching & outages** | Isolate PSPs behind `SubscriptionProviderPort`; fail closed on new checkouts during PSP outage; never block webhook intake or reconciliation. | **Confirmed architectural pattern** (`P-10`). |
