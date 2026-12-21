@@ -336,7 +336,10 @@ describe('Client/Server Validation Parity', () => {
       inputsSchemaVersion: 2,
       inputs: {
         ...validV2.inputs,
-        platformCostOverride: { value: { amountMinor: -1, currency: 'USD' }, provenance: 'estimate' },
+        platformCostOverride: {
+          value: { amountMinor: -1, currency: 'USD' },
+          provenance: 'estimate',
+        },
       },
     });
     expect(badAmount.ok).toBe(false);

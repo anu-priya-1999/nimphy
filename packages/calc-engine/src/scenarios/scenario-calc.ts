@@ -388,8 +388,7 @@ export function calculateSingleScenario(
     } else {
       // Under per_unit, varied platform cost is rounded per unit, then unvaried additional unit costs are added
       const roundedVariedPlatformBig = exactVariedPlatformCost.round(roundingPolicy.mode);
-      const unitCostBig =
-        roundedVariedPlatformBig + BigInt(perUnit.additionalUnitCostsTotalMinor);
+      const unitCostBig = roundedVariedPlatformBig + BigInt(perUnit.additionalUnitCostsTotalMinor);
       if (
         unitCostBig > BigInt(Number.MAX_SAFE_INTEGER) ||
         unitCostBig < BigInt(Number.MIN_SAFE_INTEGER)

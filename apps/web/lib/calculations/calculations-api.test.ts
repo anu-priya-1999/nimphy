@@ -1105,7 +1105,10 @@ describe('Persisted Revision Runtime Validation & v1/v2 Cost Adapter', () => {
       expect(vi.mocked(calcRepo.getPinnedRulePackId), testCase.name).not.toHaveBeenCalled();
       expect(vi.mocked(rulePackRepo.findRulePacksByCriteria), testCase.name).not.toHaveBeenCalled();
       expect(vi.mocked(rulePackRepo.getRulePackById), testCase.name).not.toHaveBeenCalled();
-      expect(vi.mocked(calcRepo.insertCalculationRunIfAbsent), testCase.name).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(calcRepo.insertCalculationRunIfAbsent),
+        testCase.name,
+      ).not.toHaveBeenCalled();
       expect(pinned.size, testCase.name).toBe(0);
     }
   });

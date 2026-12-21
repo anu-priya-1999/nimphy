@@ -234,10 +234,7 @@ function validateInputs(
   let additionalUnitCostsTotalBig = 0n;
   if (input.additionalUnitCosts !== undefined) {
     if (!Array.isArray(input.additionalUnitCosts)) {
-      throw new CalcInputValidationError(
-        'INVALID_INPUT',
-        'additionalUnitCosts must be an array',
-      );
+      throw new CalcInputValidationError('INVALID_INPUT', 'additionalUnitCosts must be an array');
     }
     for (let i = 0; i < input.additionalUnitCosts.length; i++) {
       const item = input.additionalUnitCosts[i];
@@ -247,7 +244,11 @@ function validateInputs(
           `additionalUnitCosts[${i}] must be an object`,
         );
       }
-      if (typeof item.label !== 'string' || item.label.trim().length === 0 || item.label.length > 100) {
+      if (
+        typeof item.label !== 'string' ||
+        item.label.trim().length === 0 ||
+        item.label.length > 100
+      ) {
         throw new CalcInputValidationError(
           'INVALID_INPUT',
           `additionalUnitCosts[${i}].label must be a non-empty string (<= 100 chars)`,

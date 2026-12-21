@@ -229,8 +229,7 @@ export function calculateBreakEven(input: BreakEvenInput, rulePack: CalcRulePack
       unitCostMinor = perUnit.applicableCost!.amountMinor;
     } else {
       const roundedVariedPlatformBig = exactVariedPlatformCost.round(roundingPolicy.mode);
-      const unitCostBig =
-        roundedVariedPlatformBig + BigInt(perUnit.additionalUnitCostsTotalMinor);
+      const unitCostBig = roundedVariedPlatformBig + BigInt(perUnit.additionalUnitCostsTotalMinor);
       if (
         unitCostBig > BigInt(Number.MAX_SAFE_INTEGER) ||
         unitCostBig < BigInt(Number.MIN_SAFE_INTEGER)

@@ -57,9 +57,9 @@ describe('v0.2.0 Financial Cost Model Semantics', () => {
     );
 
     expect(withOverride.effectivePlatformCostSource).toBe('override');
-    expect(withOverride.exactRulePackPlatformCost.equals(withoutOverride.exactRulePackPlatformCost)).toBe(
-      true,
-    );
+    expect(
+      withOverride.exactRulePackPlatformCost.equals(withoutOverride.exactRulePackPlatformCost),
+    ).toBe(true);
     expect(withOverride.exactEffectivePlatformCost.toDecimalString()).toBe('300');
     expect(withOverride.applicableCost?.amountMinor).toBe(300);
     expect(withOverride.grossRoyalty?.amountMinor).toBe(withoutOverride.grossRoyalty?.amountMinor);
@@ -147,7 +147,9 @@ describe('v0.2.0 Financial Cost Model Semantics', () => {
 
     expect(scenario.trace.perUnitSummary.effectivePlatformCostSource).toBe('rule_pack');
     // For ebookPack, deliveryCost is applied only to platform cost, and 30 is added unvaried
-    const rulePackPlatform = Number(scenario.trace.perUnitSummary.rulePackPlatformCostDecimalString);
+    const rulePackPlatform = Number(
+      scenario.trace.perUnitSummary.rulePackPlatformCostDecimalString,
+    );
     const expectedVariedPlatform = rulePackPlatform * 1.5;
     expect(Number(scenario.trace.perUnitSummary.variedPlatformCostDecimalString)).toBe(
       expectedVariedPlatform,

@@ -83,10 +83,8 @@ export function CaseInputsForm({
   caseStatus,
   initialRevision,
 }: CaseInputsFormProps) {
-  const [state, dispatch] = useReducer(
-    caseInputsReducer,
-    initialRevision,
-    (rev) => createInitialCaseInputsState(rev?.inputs ?? null, undefined, rev?.inputsSchemaVersion),
+  const [state, dispatch] = useReducer(caseInputsReducer, initialRevision, (rev) =>
+    createInitialCaseInputsState(rev?.inputs ?? null, undefined, rev?.inputsSchemaVersion),
   );
 
   const [revisionMeta, setRevisionMeta] = useState<{

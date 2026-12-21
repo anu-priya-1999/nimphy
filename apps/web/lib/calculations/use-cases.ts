@@ -243,10 +243,7 @@ function validatePersistedRevisionInputs(revision: {
     inputs: revision.inputs,
   });
   if (!result.ok) {
-    throw new ApiProblemError(
-      'ERR-SYS-001',
-      'Persisted revision inputs failed schema validation',
-    );
+    throw new ApiProblemError('ERR-SYS-001', 'Persisted revision inputs failed schema validation');
   }
   return result.value;
 }
@@ -257,9 +254,7 @@ function validatePersistedRevisionInputs(revision: {
  * - v1: legacy `unitProductionCost` maps to `platformCostOverrideMinor`; `additionalUnitCosts` defaults to [].
  * - v2: `platformCostOverride` and `additionalUnitCosts` are consumed directly.
  */
-export function resolveCalculationCostInputs(
-  validatedRevision: ValidatedSaveRevisionInput,
-): {
+export function resolveCalculationCostInputs(validatedRevision: ValidatedSaveRevisionInput): {
   readonly platformCostOverrideMinor?: number;
   readonly additionalUnitCosts: readonly CalcAdditionalUnitCostItem[];
 } {
@@ -692,7 +687,10 @@ export async function getCalculationRunUseCase(
     });
     if (revRow) {
       const validatedRevision = validatePersistedRevisionInputs(revRow.revision);
-      missingEvidence = computeMissingEvidenceFields(validatedRevision.inputs, revRow.evidenceItems);
+      missingEvidence = computeMissingEvidenceFields(
+        validatedRevision.inputs,
+        revRow.evidenceItems,
+      );
     }
   }
 

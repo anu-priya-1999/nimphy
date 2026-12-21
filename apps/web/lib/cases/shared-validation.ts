@@ -433,11 +433,7 @@ function validateLabeledCostArray(
       itemPath,
       issues,
     );
-    if (
-      typeof item.label !== 'string' ||
-      item.label.trim().length < 1 ||
-      item.label.length > 100
-    ) {
+    if (typeof item.label !== 'string' || item.label.trim().length < 1 || item.label.length > 100) {
       pushIssue(issues, `${itemPath}.label`, 'label must be between 1 and 100 characters');
     }
     const moneyPart = validateProvenancedMoney(

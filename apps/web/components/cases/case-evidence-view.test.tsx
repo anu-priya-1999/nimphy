@@ -298,9 +298,13 @@ describe('CaseEvidenceView', () => {
       />,
     );
 
-    expect(screen.getByRole('option', { name: /Platform cost override \(platformCostOverride\)/ })).toBeTruthy();
     expect(
-      screen.getByRole('option', { name: /Additional unit cost: Fulfillment \(additionalUnitCosts\[0\]\)/ }),
+      screen.getByRole('option', { name: /Platform cost override \(platformCostOverride\)/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('option', {
+        name: /Additional unit cost: Fulfillment \(additionalUnitCosts\[0\]\)/,
+      }),
     ).toBeTruthy();
   });
 });
