@@ -227,7 +227,16 @@ Response `200` (stable API DTO mapped from `TEST_EBOOK_STANDARD` `1.0.0` golden 
 - Authenticated active user (`requireApiUser`). Returns `200` for `published` or `retired` Rule Packs; `draft` or unknown `packId` returns `404 ERR-RES-001`.
 - Response `200` returns the immutable Rule Pack metadata and `content`: `{ id, packKey, version, status, marketplace, format, currency, effectiveFrom, effectiveTo, sourceRef, sourceRetrievedAt, content, contentHash, createdAt }`.
 
-**EP-016 Create order** → `201`:
+**STEP-025 Subscription-First Endpoints (Implemented):**
+
+- `GET /api/v1/plans`: Authenticated user (`executeAuthenticatedRequest`). Returns server-authoritative `{ commercialModel: 'subscription_only', plans: [...] }` for the three canonical plans (`free_permanent`, `creator_monthly`, `creator_annual`, `publisher_monthly`, `publisher_annual`). Paid pricing and `Free` quotas report `pending_policy` until `STEP-027` ratification.
+- `GET /api/v1/subscriptions/me`: Authenticated user (`executeAuthenticatedRequest`). Returns server-derived `{ commercialModel: 'subscription_only', effectivePlanTier, billingInterval, subscriptionId, subscriptionStatus, isPaidActive, quotaPolicyStatus, calculationQuota, capabilities, evaluatedAtIso }`. `calculationQuota.used` reflects period-scoped usage only when a billing period boundary exists (`periodStatus: 'determined'`); otherwise `used` is `null` (`periodStatus: 'pending_policy'`) and any lifetime count is labelled separately as `lifetimeUsed`.
+
+**Legacy One-Time Purchase Endpoints (Permanently Retired in STEP-025 — `410 Gone` Tombstones):**
+
+- `GET /api/v1/price-points/active` (`EP-015`), `POST /api/v1/cases/{caseId}/orders` (`EP-016`), and `GET /api/v1/orders/{orderId}` (`EP-017`) remain authenticated and reject all requests server-side with `410 ERR-PAY-006` (`Legacy one-time purchase model retired`), without invoking PayPal, writing orders, or granting entitlements. Legacy `EP-023` capture was never implemented and is superseded by `ADR-027`/`ADR-028`.
+
+**EP-016 Create order (Legacy — Disabled `410 ERR-PAY-006`)** → `201` (historical spec):
 ```json
 { "orderId": "…", "paypalOrderId": "…", "approvalUrl": "https://…", "status": "APPROVAL_PENDING", "expiresAt": "…" }
 ```
@@ -282,6 +291,7 @@ RFC 7807-style:
 | ERR-PAY-003 | 409 | Order in non-actionable state (also: open order already capturing) |
 | ERR-PAY-004 | 409 | Order failed server-side validation (amount/currency/payee mismatch); not captured |
 | ERR-PAY-005 | 409 | Buyer approval not completed at PayPal |
+| ERR-PAY-006 | 410 | Legacy one-time purchase model retired (`EP-015`, `EP-016`, `EP-017` disabled) |
 | ERR-LIFE-001 | 409 | Deletion refused: a payment is in flight (`CAPTURE_REQUESTED`); retry after it settles or expires |
 | ERR-LIFE-002 | 409 | Deletion would revoke paid access; resend with `acknowledgePaidLoss=true` |
 | ERR-HOOK-001 | 400 | Webhook signature verification failed |

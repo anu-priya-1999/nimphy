@@ -1,16 +1,31 @@
 import type { DossierFreePreview } from '@nimphy/documents';
+import type { BillingInterval, PlanTier, QuotaPolicyStatus } from '@nimphy/payments';
 import Link from 'next/link';
 import type { DossierPreviewSnapshotDto } from '../../lib/dossiers/use-cases';
 import { Badge } from '../ui/badge';
 import { Callout } from '../ui/callout';
 import { DisclaimerBanner } from './disclaimer-banner';
+import { SubscriptionPlanStatusPanel } from './subscription-plan-status-panel';
+
+export interface DossierSubscriptionSummary {
+  readonly effectivePlanTier: PlanTier;
+  readonly billingInterval: BillingInterval;
+  readonly subscriptionStatus: string | null;
+  readonly quotaPolicyStatus: QuotaPolicyStatus;
+  readonly calculationUsed: number | null;
+  readonly calculationLifetimeUsed?: number | null;
+  readonly calculationLimit: number | null;
+  readonly canExportDossier: boolean;
+  readonly hasHistoricalCaseEntitlement: boolean;
+}
 
 export interface DossierPreviewViewProps {
   readonly snapshot: DossierPreviewSnapshotDto;
   readonly preview: DossierFreePreview;
+  readonly subscription?: DossierSubscriptionSummary;
 }
 
-export function DossierPreviewView({ snapshot, preview }: DossierPreviewViewProps) {
+export function DossierPreviewView({ snapshot, preview, subscription }: DossierPreviewViewProps) {
   const { identity, executiveSummary, headlineMetrics, breakEven, missingEvidenceWarnings } =
     preview;
 
@@ -201,6 +216,20 @@ export function DossierPreviewView({ snapshot, preview }: DossierPreviewViewProp
           ))}
         </ul>
       </section>
+
+      {subscription && (
+        <SubscriptionPlanStatusPanel
+          effectivePlanTier={subscription.effectivePlanTier}
+          billingInterval={subscription.billingInterval}
+          subscriptionStatus={subscription.subscriptionStatus}
+          quotaPolicyStatus={subscription.quotaPolicyStatus}
+          calculationUsed={subscription.calculationUsed}
+          calculationLifetimeUsed={subscription.calculationLifetimeUsed}
+          calculationLimit={subscription.calculationLimit}
+          canExportDossier={subscription.canExportDossier}
+          hasHistoricalCaseEntitlement={subscription.hasHistoricalCaseEntitlement}
+        />
+      )}
     </article>
   );
 }

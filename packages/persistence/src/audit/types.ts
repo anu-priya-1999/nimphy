@@ -6,6 +6,8 @@ export type AuditEntityType =
   | 'case_revision'
   | 'calculation_run'
   | 'rule_pack'
+  | 'subscription'
+  | 'subscription_entitlement'
   | 'system';
 
 export const AUDIT_ACTION_REGISTRY = {
@@ -23,6 +25,8 @@ export const AUDIT_ACTION_REGISTRY = {
   'account.tombstoned': ['user_id'],
   'account.purged': ['user_id'],
   'export.downloaded': ['case_id', 'format', 'content_hash'],
+  'subscription.created': ['subscription_id', 'plan_tier', 'billing_interval'],
+  'subscription.status_changed': ['subscription_id', 'from_status', 'to_status'],
   'admin.action': ['action_type', 'target_id', 'reason_code'],
 } as const;
 

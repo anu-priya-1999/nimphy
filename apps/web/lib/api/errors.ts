@@ -27,6 +27,7 @@ export const ERROR_CATALOG = {
   'ERR-PAY-003': { status: 409, title: 'Order in non-actionable state' },
   'ERR-PAY-004': { status: 409, title: 'Order failed server-side validation' },
   'ERR-PAY-005': { status: 409, title: 'Buyer approval not completed' },
+  'ERR-PAY-006': { status: 410, title: 'Legacy one-time purchase model retired' },
   'ERR-LIFE-001': { status: 409, title: 'Deletion refused while payment is in flight' },
   'ERR-LIFE-002': { status: 409, title: 'Deletion requires paid access loss acknowledgement' },
   'ERR-HOOK-001': { status: 400, title: 'Webhook signature verification failed' },

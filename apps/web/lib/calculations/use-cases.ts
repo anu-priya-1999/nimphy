@@ -32,6 +32,7 @@ import type {
   CaseRepository,
   RulePackRecord,
   RulePackRepository,
+  SubscriptionRepository,
 } from '@nimphy/persistence';
 import {
   RulePackNotFoundError,
@@ -47,12 +48,15 @@ import {
   type ValidatedCaseInputsDto,
   type ValidatedSaveRevisionInput,
 } from '../cases/shared-validation';
+import { assertCalculationQuotaAllowedUseCase } from '../subscriptions/use-cases';
 import type { ValidatedRunCalculationInput } from './validation';
 
 export interface CalculationUseCaseDeps {
   readonly caseRepo: CaseRepository;
   readonly rulePackRepo: RulePackRepository;
   readonly calcRepo: CalculationRepository;
+  readonly subscriptionRepo?: SubscriptionRepository;
+  readonly env?: Record<string, string | undefined>;
   readonly runInTransaction: <R>(
     fn: (txCalcRepo: CalculationRepository) => Promise<R>,
   ) => Promise<R>;
@@ -488,7 +492,7 @@ export async function runCalculationUseCase(
   const engineVersion = CALC_ENGINE_MODULE_VERSION;
   const { requestParamsHash, normalizedSensitivityDrivers } = input.validated;
 
-  // 4. Fast-path natural idempotency read before selecting a Rule Pack (ADR-024)
+  // 4. Fast-path natural idempotency read before quota enforcement or Rule Pack selection (ADR-024)
   const existingRun = await deps.calcRepo.findRunByRequestIdentity({
     revisionId: revision.id,
     engineVersion,
@@ -503,7 +507,15 @@ export async function runCalculationUseCase(
     });
   }
 
-  // 5. Resolve candidate Rule Pack (pinned if already selected, otherwise selectRulePack)
+  // 5. Enforce calculation quota only for genuinely new calculations (never on idempotent replay)
+  if (deps.subscriptionRepo) {
+    await assertCalculationQuotaAllowedUseCase(
+      { subscriptionRepo: deps.subscriptionRepo, env: deps.env },
+      { userId: input.userId },
+    );
+  }
+
+  // 6. Resolve candidate Rule Pack (pinned if already selected, otherwise selectRulePack)
   const pinnedPackId = await deps.calcRepo.getPinnedRulePackId(revision.id);
   let activeRulePack: RulePack;
 

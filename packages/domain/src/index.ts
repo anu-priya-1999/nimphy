@@ -72,6 +72,9 @@ export {
   type OrderId,
   type PaymentEventId,
   type EntitlementId,
+  type PlanId,
+  type SubscriptionId,
+  type SubscriptionEntitlementId,
   isUuidString,
   parseBrandedId,
   parseUserId,
@@ -86,6 +89,9 @@ export {
   parseOrderId,
   parsePaymentEventId,
   parseEntitlementId,
+  parsePlanId,
+  parseSubscriptionId,
+  parseSubscriptionEntitlementId,
   isUserId,
   isCaseId,
   isRevisionId,
@@ -98,6 +104,9 @@ export {
   isOrderId,
   isPaymentEventId,
   isEntitlementId,
+  isPlanId,
+  isSubscriptionId,
+  isSubscriptionEntitlementId,
 } from './identifiers';
 
 // Canonical JSON and SHA-256 Hashing

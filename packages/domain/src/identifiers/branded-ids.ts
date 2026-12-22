@@ -24,6 +24,9 @@ export type PricePointId = Branded<string, 'PricePointId'>;
 export type OrderId = Branded<string, 'OrderId'>;
 export type PaymentEventId = Branded<string, 'PaymentEventId'>;
 export type EntitlementId = Branded<string, 'EntitlementId'>;
+export type PlanId = Branded<string, 'PlanId'>;
+export type SubscriptionId = Branded<string, 'SubscriptionId'>;
+export type SubscriptionEntitlementId = Branded<string, 'SubscriptionEntitlementId'>;
 
 /**
  * Canonical 128-bit UUID textual format regex (case-insensitive, 8-4-4-4-12 hex digits).
@@ -111,6 +114,18 @@ export function parseEntitlementId(value: unknown): EntitlementId {
   return parseBrandedId(value, 'EntitlementId');
 }
 
+export function parsePlanId(value: unknown): PlanId {
+  return parseBrandedId(value, 'PlanId');
+}
+
+export function parseSubscriptionId(value: unknown): SubscriptionId {
+  return parseBrandedId(value, 'SubscriptionId');
+}
+
+export function parseSubscriptionEntitlementId(value: unknown): SubscriptionEntitlementId {
+  return parseBrandedId(value, 'SubscriptionEntitlementId');
+}
+
 // Specialized type guards
 export function isUserId(value: unknown): value is UserId {
   return isUuidString(value);
@@ -157,5 +172,17 @@ export function isPaymentEventId(value: unknown): value is PaymentEventId {
 }
 
 export function isEntitlementId(value: unknown): value is EntitlementId {
+  return isUuidString(value);
+}
+
+export function isPlanId(value: unknown): value is PlanId {
+  return isUuidString(value);
+}
+
+export function isSubscriptionId(value: unknown): value is SubscriptionId {
+  return isUuidString(value);
+}
+
+export function isSubscriptionEntitlementId(value: unknown): value is SubscriptionEntitlementId {
   return isUuidString(value);
 }

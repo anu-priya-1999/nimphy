@@ -85,6 +85,12 @@ export function CaseResultsView({
           >
             Review evidence
           </Link>
+          <Link
+            href={`/cases/${caseId}/runs/${run.runId}/dossier`}
+            className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            View Dossier
+          </Link>
         </div>
       </div>
 

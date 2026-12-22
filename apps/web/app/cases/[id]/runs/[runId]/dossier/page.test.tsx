@@ -143,6 +143,17 @@ vi.mock('@nimphy/persistence', async (importOriginal) => {
       listDossiersForRunForUser: vi.fn(),
       getLatestDossierForRunForUser: vi.fn(),
     }),
+    createPgHistoricalCaseEntitlementRepository: () => ({
+      hasActiveEntitlementForCaseForUser: vi.fn(async () => false),
+    }),
+    createPgSubscriptionRepository: () => ({
+      listActivePlans: vi.fn(async () => []),
+      getPlanByTierAndInterval: vi.fn(async () => null),
+      getCurrentSubscriptionForUser: vi.fn(async () => null),
+      getActiveEntitlementForUser: vi.fn(async () => null),
+      countUserCalculationsInPeriod: vi.fn(async () => 0),
+      createPendingSubscription: vi.fn(),
+    }),
   };
 });
 

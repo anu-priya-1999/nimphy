@@ -3,14 +3,20 @@ import {
   createPgCalculationRepository,
   createPgCaseRepository,
   createPgDossierRepository,
+  createPgHistoricalCaseEntitlementRepository,
+  createPgSubscriptionRepository,
 } from '@nimphy/persistence';
 import { notFound } from 'next/navigation';
-import { DossierPreviewView } from '@/components/domain/dossier-preview-view';
+import {
+  DossierPreviewView,
+  type DossierSubscriptionSummary,
+} from '@/components/domain/dossier-preview-view';
 import { AppShell } from '@/components/shell';
 import { ApiProblemError } from '@/lib/api/errors';
 import { requirePageUser } from '@/lib/auth/guards';
 import { getServerDatabasePool } from '@/lib/db/server-db';
 import { getDossierFreePreviewUseCase } from '@/lib/dossiers/use-cases';
+import { getUserEntitlementSummaryUseCase } from '@/lib/subscriptions/use-cases';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,10 +57,34 @@ export default async function CaseRunDossierPreviewPage({
     throw error;
   }
 
+  const historicalCaseEntitlementRepo = createPgHistoricalCaseEntitlementRepository(pool);
+  const subscriptionRepo = createPgSubscriptionRepository(pool);
+  const entitlements = await getUserEntitlementSummaryUseCase(
+    { subscriptionRepo, historicalCaseEntitlementRepo },
+    { userId: user.id, caseId },
+  );
+
+  const exportGrant = entitlements.capabilities['calculate.export_dossier'];
+  const subscription: DossierSubscriptionSummary = {
+    effectivePlanTier: entitlements.effectivePlanTier,
+    billingInterval: entitlements.billingInterval,
+    subscriptionStatus: entitlements.subscriptionStatus,
+    quotaPolicyStatus: entitlements.quotaPolicyStatus,
+    calculationUsed: entitlements.calculationQuota.used,
+    calculationLifetimeUsed: entitlements.calculationQuota.lifetimeUsed,
+    calculationLimit: entitlements.calculationQuota.limit,
+    canExportDossier: exportGrant.allowed,
+    hasHistoricalCaseEntitlement: exportGrant.source === 'historical_case_entitlement',
+  };
+
   return (
     <AppShell>
       <section className="py-4 sm:py-6">
-        <DossierPreviewView snapshot={result.snapshot} preview={result.preview} />
+        <DossierPreviewView
+          snapshot={result.snapshot}
+          preview={result.preview}
+          subscription={subscription}
+        />
       </section>
     </AppShell>
   );

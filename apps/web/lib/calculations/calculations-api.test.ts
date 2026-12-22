@@ -1230,3 +1230,226 @@ describe('Persisted Revision Runtime Validation & v1/v2 Cost Adapter', () => {
     }
   });
 });
+
+describe('STEP-025 Calculation Idempotency & Quota Ordering', () => {
+  function makeSubRepo(calculationCount: number) {
+    return {
+      listActivePlans: vi.fn(async () => []),
+      getPlanByTierAndInterval: vi.fn(async () => null),
+      getCurrentSubscriptionForUser: vi.fn(async () => null),
+      getActiveEntitlementForUser: vi.fn(async () => null),
+      countUserCalculationsInPeriod: vi.fn(async () => calculationCount),
+      createPendingSubscription: vi.fn(),
+    };
+  }
+
+  it('allows new Free calculation when quota policy is pending_policy even if numeric env var is set', async () => {
+    const fake = createFakeDeps();
+    const subRepo = makeSubRepo(99);
+    const validated = validateRunCalculationBody({
+      sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+    });
+
+    const result = await runCalculationUseCase(
+      {
+        caseRepo: fake.deps.getCaseRepo!(),
+        rulePackRepo: fake.deps.getRulePackRepo!(),
+        calcRepo: fake.deps.getCalcRepo!(),
+        subscriptionRepo: subRepo,
+        env: { NIMPHY_FREE_CALCULATION_LIMIT: '1' },
+        runInTransaction: fake.deps.runInTransaction!,
+      },
+      {
+        userId: USER_ID,
+        caseId: CASE_ID,
+        revisionNo: 1,
+        validated,
+        correlationId: 'corr-quota-pending',
+      },
+    );
+
+    expect(result.runId).toBeDefined();
+  });
+
+  it('rejects a new calculation with 402 ERR-PAY-001 when an explicitly configured quota is exhausted', async () => {
+    const fake = createFakeDeps();
+    const subRepo = makeSubRepo(3);
+    const validated = validateRunCalculationBody({
+      sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+    });
+
+    await expect(
+      runCalculationUseCase(
+        {
+          caseRepo: fake.deps.getCaseRepo!(),
+          rulePackRepo: fake.deps.getRulePackRepo!(),
+          calcRepo: fake.deps.getCalcRepo!(),
+          subscriptionRepo: subRepo,
+          env: {
+            NIMPHY_FREE_QUOTA_POLICY_STATUS: 'configured',
+            NIMPHY_FREE_CALCULATION_LIMIT: '3',
+          },
+          runInTransaction: fake.deps.runInTransaction!,
+        },
+        {
+          userId: USER_ID,
+          caseId: CASE_ID,
+          revisionNo: 1,
+          validated,
+          correlationId: 'corr-quota-exhausted',
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'ERR-PAY-001', status: 402 });
+  });
+
+  it('returns existing valid idempotent calculation even after quota is exhausted without checking quota', async () => {
+    const fake = createFakeDeps();
+    const subRepo = makeSubRepo(3);
+    const validated = validateRunCalculationBody({
+      sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+    });
+
+    // First run succeeds while policy is pending
+    const first = await runCalculationUseCase(
+      {
+        caseRepo: fake.deps.getCaseRepo!(),
+        rulePackRepo: fake.deps.getRulePackRepo!(),
+        calcRepo: fake.deps.getCalcRepo!(),
+        subscriptionRepo: subRepo,
+        env: {},
+        runInTransaction: fake.deps.runInTransaction!,
+      },
+      {
+        userId: USER_ID,
+        caseId: CASE_ID,
+        revisionNo: 1,
+        validated,
+        correlationId: 'corr-first',
+      },
+    );
+
+    // Subsequent replay with identical requestParamsHash succeeds even when quota is configured & exhausted
+    const replay = await runCalculationUseCase(
+      {
+        caseRepo: fake.deps.getCaseRepo!(),
+        rulePackRepo: fake.deps.getRulePackRepo!(),
+        calcRepo: fake.deps.getCalcRepo!(),
+        subscriptionRepo: subRepo,
+        env: {
+          NIMPHY_FREE_QUOTA_POLICY_STATUS: 'configured',
+          NIMPHY_FREE_CALCULATION_LIMIT: '0',
+        },
+        runInTransaction: fake.deps.runInTransaction!,
+      },
+      {
+        userId: USER_ID,
+        caseId: CASE_ID,
+        revisionNo: 1,
+        validated,
+        correlationId: 'corr-replay',
+      },
+    );
+
+    expect(replay.runId).toBe(first.runId);
+    // Replay short-circuited before quota check
+    expect(subRepo.getCurrentSubscriptionForUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('enforces quota on a different request payload under the same revision', async () => {
+    const fake = createFakeDeps();
+    const subRepo = makeSubRepo(3);
+    const firstPayload = validateRunCalculationBody({
+      sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+    });
+    const differentPayload = validateRunCalculationBody({
+      sensitivityDrivers: [{ driver: 'listPriceMinor', perturbation: 50 }],
+    });
+
+    await runCalculationUseCase(
+      {
+        caseRepo: fake.deps.getCaseRepo!(),
+        rulePackRepo: fake.deps.getRulePackRepo!(),
+        calcRepo: fake.deps.getCalcRepo!(),
+        subscriptionRepo: subRepo,
+        env: {},
+        runInTransaction: fake.deps.runInTransaction!,
+      },
+      {
+        userId: USER_ID,
+        caseId: CASE_ID,
+        revisionNo: 1,
+        validated: firstPayload,
+        correlationId: 'corr-first-payload',
+      },
+    );
+
+    await expect(
+      runCalculationUseCase(
+        {
+          caseRepo: fake.deps.getCaseRepo!(),
+          rulePackRepo: fake.deps.getRulePackRepo!(),
+          calcRepo: fake.deps.getCalcRepo!(),
+          subscriptionRepo: subRepo,
+          env: {
+            NIMPHY_FREE_QUOTA_POLICY_STATUS: 'configured',
+            NIMPHY_FREE_CALCULATION_LIMIT: '0',
+          },
+          runInTransaction: fake.deps.runInTransaction!,
+        },
+        {
+          userId: USER_ID,
+          caseId: CASE_ID,
+          revisionNo: 1,
+          validated: differentPayload,
+          correlationId: 'corr-diff-payload',
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'ERR-PAY-001', status: 402 });
+  });
+
+  it('rejects cross-user replay with 404 ERR-RES-001 before idempotency lookup', async () => {
+    const fake = createFakeDeps({ ownerUserId: USER_ID, activeUserId: USER_ID });
+    const subRepo = makeSubRepo(0);
+    const validated = validateRunCalculationBody({
+      sensitivityDrivers: [{ driver: 'units', perturbation: 100 }],
+    });
+
+    await runCalculationUseCase(
+      {
+        caseRepo: fake.deps.getCaseRepo!(),
+        rulePackRepo: fake.deps.getRulePackRepo!(),
+        calcRepo: fake.deps.getCalcRepo!(),
+        subscriptionRepo: subRepo,
+        env: {},
+        runInTransaction: fake.deps.runInTransaction!,
+      },
+      {
+        userId: USER_ID,
+        caseId: CASE_ID,
+        revisionNo: 1,
+        validated,
+        correlationId: 'corr-owner-run',
+      },
+    );
+
+    await expect(
+      runCalculationUseCase(
+        {
+          caseRepo: fake.deps.getCaseRepo!(),
+          rulePackRepo: fake.deps.getRulePackRepo!(),
+          calcRepo: fake.deps.getCalcRepo!(),
+          subscriptionRepo: subRepo,
+          env: {},
+          runInTransaction: fake.deps.runInTransaction!,
+        },
+        {
+          userId: OTHER_USER_ID,
+          caseId: CASE_ID,
+          revisionNo: 1,
+          validated,
+          correlationId: 'corr-other-user',
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'ERR-RES-001', status: 404 });
+  });
+});

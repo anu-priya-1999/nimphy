@@ -52,6 +52,9 @@ describe('Database Foundation — Schema & Constraint Tests', () => {
         'price_points',
         'revision_rule_pack_selections',
         'rule_packs',
+        'subscription_entitlements',
+        'subscription_plans',
+        'subscriptions',
       ]);
     } finally {
       client.release();

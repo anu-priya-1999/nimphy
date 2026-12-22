@@ -22,6 +22,8 @@ const ALLOWED_ENTITY_TYPES: ReadonlySet<AuditEntityType> = new Set([
   'case_revision',
   'calculation_run',
   'rule_pack',
+  'subscription',
+  'subscription_entitlement',
   'system',
 ]);
 

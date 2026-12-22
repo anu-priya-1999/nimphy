@@ -2,10 +2,12 @@ import {
   createPgCalculationRepository,
   createPgCaseRepository,
   createPgRulePackRepository,
+  createPgSubscriptionRepository,
   withTransaction,
   type CalculationRepository,
   type CaseRepository,
   type RulePackRepository,
+  type SubscriptionRepository,
 } from '@nimphy/persistence';
 import { NextResponse } from 'next/server';
 import { parseJsonObjectBody } from '../api/request';
@@ -28,6 +30,7 @@ export interface CalculationRouteDeps {
   readonly getCaseRepo?: () => CaseRepository;
   readonly getRulePackRepo?: () => RulePackRepository;
   readonly getCalcRepo?: () => CalculationRepository;
+  readonly getSubscriptionRepo?: () => SubscriptionRepository;
   readonly runInTransaction?: <R>(
     fn: (txCalcRepo: CalculationRepository) => Promise<R>,
   ) => Promise<R>;
@@ -91,6 +94,11 @@ export async function handleRunCalculation(
           caseRepo: resolveCaseRepo(deps),
           rulePackRepo: resolveRulePackRepo(deps),
           calcRepo: resolveCalcRepo(deps),
+          subscriptionRepo: deps?.getSubscriptionRepo
+            ? deps.getSubscriptionRepo()
+            : deps?.getCaseRepo
+              ? undefined
+              : createPgSubscriptionRepository(getServerDatabasePool()),
           runInTransaction: resolveRunInTransaction(deps),
         },
         {

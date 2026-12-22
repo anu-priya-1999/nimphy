@@ -183,10 +183,29 @@ export type {
   DossierRepository,
 } from './dossiers/types';
 
-// Payments Claim/Lease SQL (STEP-024)
-export { claimPaymentEventForProcessing, fetchDuePaymentEventIds } from './payments/index';
+// Payments Claim/Lease SQL, Historical Entitlement Reader & Subscription Repository (STEP-024 / STEP-025)
+export {
+  claimPaymentEventForProcessing,
+  fetchDuePaymentEventIds,
+  PgHistoricalCaseEntitlementRepository,
+  createPgHistoricalCaseEntitlementRepository,
+  PgSubscriptionRepository,
+  createPgSubscriptionRepository,
+  createPgSubscriptionRepositoryForTransaction,
+} from './payments/index';
 export type {
   PaymentEventProcessingStatus,
   ClaimPaymentEventInput,
   ClaimPaymentEventResult,
+  HistoricalCaseEntitlementRepository,
+  PersistedPlanTier,
+  PersistedBillingInterval,
+  PersistedPricingStatus,
+  PersistedQuotaPolicyStatus,
+  PersistedSubscriptionStatus,
+  SubscriptionPlanRecord,
+  SubscriptionRecord,
+  SubscriptionEntitlementRecord,
+  CreatePendingSubscriptionInput,
+  SubscriptionRepository,
 } from './payments/index';

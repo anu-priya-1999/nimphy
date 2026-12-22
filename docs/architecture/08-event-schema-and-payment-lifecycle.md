@@ -712,3 +712,20 @@ stateDiagram-v2
 | **Account deletion & cancellation** | Two-phase account deletion (`ADR-021`) must cancel active PSP subscription/mandate before tombstoning `app_users` and retain minimized subscription/payment/settlement ledger. | **OPEN** — owner & legal confirmation required (`OQ-016`, `OQ-011`). |
 | **Existing one-time purchaser treatment** | Preserve active `ADR-018` per-case `dossier_export` entitlements for previously purchased cases indefinitely (subject to `ADR-018` revocation rules). | **OPEN** — owner confirmation required (`OQ-017`). |
 | **Provider switching & outages** | Isolate PSPs behind `SubscriptionProviderPort`; fail closed on new checkouts during PSP outage; never block webhook intake or reconciliation. | **Confirmed architectural pattern** (`P-10`). |
+
+### 16.2 Implemented in `STEP-025` vs Deferred (`STEP-027`–`STEP-035`)
+
+- **Implemented (`STEP-025` Subscription-First Commercial Foundation):**
+  - **Plan catalogue:** `Free` (`free_permanent`), `Creator` (`creator_monthly`, `creator_annual`), `Publisher` (`publisher_monthly`, `publisher_annual`) in `pending_policy` state until `STEP-027`.
+  - **Subscription lifecycle:** Pure 11-state `evaluateSubscriptionTransition` and `isSubscriptionAccessEligible` in `packages/payments/src/subscriptions/subscription-state-machine.ts` (handles unknown runtime `currentStatus` deterministically without throwing).
+  - **Provider abstraction (initial):** `SubscriptionProviderPort` and deterministic `FakeSubscriptionProviderAdapter` (no live PSP HTTP calls).
+  - **Entitlements & quota:** `resolveSubscriptionEntitlements` and `evaluateCalculationQuotaAccess` decouple all six pillars from providers, honor historical `ADR-018` per-case `calculate.export_dossier` grants read-only, separate `periodStatus` (`determined` vs `pending_policy`) from `lifetimeUsed`, and require explicit `NIMPHY_FREE_QUOTA_POLICY_STATUS=configured` + `NIMPHY_FREE_CALCULATION_LIMIT` to activate Free quota enforcement (failing closed if configured without a determinable period boundary).
+  - **Persistence:** Forward-only `008_subscription_foundation.sql` (`subscription_plans`, `subscriptions`, `subscription_entitlements`) and `PgSubscriptionRepository`.
+  - **Legacy retirement & historical compatibility:** `EP-015`, `EP-016`, `EP-017` are minimal `410 ERR-PAY-006` tombstones decoupled from payment dependencies; obsolete Orders v2 application code was permanently removed in `STEP-025`; and historical `007_payments_schema.sql` tables/records remain intact and read-only via `PgHistoricalCaseEntitlementRepository`.
+- **Deferred / Unresolved:**
+  - `STEP-026`: External provider onboarding & eligibility (`OQ-018`).
+  - `STEP-027`: Final pricing, Free quota policy & period boundaries, grace/retry/refund policy (`OQ-015`–`OQ-017`).
+  - `STEP-028`: Remaining schema expansion (Migration `009` for `recurring_payments`, `settlement_records`, generalized `webhook_events`) and pure recurring-payment/settlement state machines.
+  - `STEP-029`: Provider-contract hardening, contract tests, and provider-neutral utility extraction (`PaymentError`, `computeUuidV5`, `fetchWithTimeout`, `webhook-backoff.ts`).
+  - `STEP-030` / `STEP-031`: Live India UPI AutoPay & International PayPal Subscriptions adapters.
+  - `STEP-035`: Concurrency-safe usage-metering & quota enforcement across gated endpoints.
