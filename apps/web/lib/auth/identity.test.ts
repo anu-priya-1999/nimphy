@@ -1,6 +1,7 @@
 import { parseUserId, type UserId } from '@nimphy/domain';
 import type { AppUserRecord, ProvisionUserInput, UserRepository } from '@nimphy/persistence';
 import { describe, expect, it, vi } from 'vitest';
+import { mapErrorToResponse } from '../api/errors';
 import {
   currentUserWithDeps,
   IdentityInfrastructureError,
@@ -190,5 +191,82 @@ describe('Nimphy identity resolution', () => {
         userRepository: failingRepo,
       }),
     ).rejects.toBeInstanceOf(IdentityInfrastructureError);
+  });
+
+  it('preserves cause, logs redacted PG metadata server-side, and never leaks internals in HTTP responses', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const pgError = Object.assign(
+        new Error(
+          'password authentication failed for user "postgres" postgresql://user:supersecret@localhost:5432/nimphy_dev',
+        ),
+        {
+          code: '28P01',
+          schema: 'public',
+          table: 'app_users',
+        },
+      );
+
+      const failingRepo: UserRepository = {
+        findByIdpSubject: async () => {
+          throw pgError;
+        },
+        findOrCreateByIdpSubject: async () => {
+          throw pgError;
+        },
+      };
+
+      let caught: unknown;
+      try {
+        await requireCurrentUserWithDeps({
+          authProvider: { getAuthenticatedSubject: async () => 'user_secret_clerk_sub' },
+          userRepository: failingRepo,
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(IdentityInfrastructureError);
+      const infraErr = caught as IdentityInfrastructureError;
+      expect(infraErr.source).toBe('persistence');
+      expect(infraErr.cause).toBe(pgError);
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      const loggedRaw = String(consoleErrorSpy.mock.calls[0]?.[0] ?? '');
+      expect(loggedRaw).not.toContain('supersecret');
+      expect(loggedRaw).not.toContain('user_secret_clerk_sub');
+
+      const logged = JSON.parse(loggedRaw) as {
+        event: string;
+        source: string;
+        operation: string;
+        pg?: { sqlstate?: string; schema?: string; table?: string };
+      };
+      expect(logged.event).toBe('auth.identity.infrastructure_failure');
+      expect(logged.source).toBe('persistence');
+      expect(logged.operation).toBe('findByIdpSubject');
+      expect(logged.pg).toEqual({
+        sqlstate: '28P01',
+        schema: 'public',
+        table: 'app_users',
+      });
+
+      const response = mapErrorToResponse(infraErr, 'corr-test-123');
+      expect(response.status).toBe(503);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toEqual({
+        type: 'https://nimphy.example/errors/ERR-SYS-001',
+        code: 'ERR-SYS-001',
+        title: 'Authentication service unavailable',
+        status: 503,
+        correlationId: 'corr-test-123',
+      });
+      const serializedBody = JSON.stringify(body);
+      expect(serializedBody).not.toContain('28P01');
+      expect(serializedBody).not.toContain('postgres');
+      expect(serializedBody).not.toContain('supersecret');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

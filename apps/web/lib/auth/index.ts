@@ -30,8 +30,10 @@ function createDefaultIdentityDeps(): IdentityDependencies {
   let pool;
   try {
     pool = getServerDatabasePool();
-  } catch {
-    throw new IdentityInfrastructureError('persistence', 'Database connection is not configured');
+  } catch (error) {
+    throw new IdentityInfrastructureError('persistence', 'Database connection is not configured', {
+      cause: error,
+    });
   }
 
   return {

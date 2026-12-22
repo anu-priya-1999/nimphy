@@ -1,4 +1,4 @@
-import type { UserId } from '@nimphy/domain';
+import { serializeSafeError, type UserId } from '@nimphy/domain';
 import type { AppUserStatus, UserRepository } from '@nimphy/persistence';
 
 export interface AuthenticatedUser {
@@ -49,11 +49,68 @@ export class IdentityInfrastructureError extends Error {
   readonly httpStatus = 503;
   readonly source: 'provider' | 'persistence';
 
-  constructor(source: 'provider' | 'persistence', message: string) {
-    super(message);
+  constructor(source: 'provider' | 'persistence', message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'IdentityInfrastructureError';
     this.source = source;
   }
+}
+
+interface PgErrorMetadata {
+  readonly sqlstate?: string;
+  readonly schema?: string;
+  readonly table?: string;
+  readonly column?: string;
+  readonly constraint?: string;
+}
+
+function extractSafePgMetadata(error: unknown): PgErrorMetadata | undefined {
+  if (!error || typeof error !== 'object') {
+    return undefined;
+  }
+  const record = error as Record<string, unknown>;
+  const pickString = (key: string): string | undefined => {
+    const val = record[key];
+    return typeof val === 'string' && val.length > 0 ? val : undefined;
+  };
+
+  const sqlstate = pickString('code');
+  const schema = pickString('schema');
+  const table = pickString('table');
+  const column = pickString('column');
+  const constraint = pickString('constraint');
+
+  if (!sqlstate && !schema && !table && !column && !constraint) {
+    return undefined;
+  }
+
+  return {
+    ...(sqlstate ? { sqlstate } : {}),
+    ...(schema ? { schema } : {}),
+    ...(table ? { table } : {}),
+    ...(column ? { column } : {}),
+    ...(constraint ? { constraint } : {}),
+  };
+}
+
+function logIdentityInfrastructureFailure(
+  source: 'provider' | 'persistence',
+  operation: string,
+  error: unknown,
+): void {
+  const safeError = serializeSafeError(error);
+  const pg = source === 'persistence' ? extractSafePgMetadata(error) : undefined;
+  console.error(
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      level: 'error',
+      event: 'auth.identity.infrastructure_failure',
+      source,
+      operation,
+      error: safeError,
+      ...(pg ? { pg } : {}),
+    }),
+  );
 }
 
 export interface AuthProviderPort {
@@ -79,8 +136,11 @@ export async function resolveCurrentUser(
   let subject: string | null;
   try {
     subject = await deps.authProvider.getAuthenticatedSubject();
-  } catch {
-    throw new IdentityInfrastructureError('provider', 'Identity provider session check failed');
+  } catch (error) {
+    logIdentityInfrastructureFailure('provider', 'getAuthenticatedSubject', error);
+    throw new IdentityInfrastructureError('provider', 'Identity provider session check failed', {
+      cause: error,
+    });
   }
 
   if (!subject) {
@@ -90,8 +150,11 @@ export async function resolveCurrentUser(
   let existingUser;
   try {
     existingUser = await deps.userRepository.findByIdpSubject(subject);
-  } catch {
-    throw new IdentityInfrastructureError('persistence', 'Failed to query local user identity');
+  } catch (error) {
+    logIdentityInfrastructureFailure('persistence', 'findByIdpSubject', error);
+    throw new IdentityInfrastructureError('persistence', 'Failed to query local user identity', {
+      cause: error,
+    });
   }
 
   if (existingUser) {
@@ -113,10 +176,12 @@ export async function resolveCurrentUser(
   if (deps.authProvider.getPrimaryVerifiedEmail) {
     try {
       primaryVerifiedEmail = await deps.authProvider.getPrimaryVerifiedEmail(subject);
-    } catch {
+    } catch (error) {
+      logIdentityInfrastructureFailure('provider', 'getPrimaryVerifiedEmail', error);
       throw new IdentityInfrastructureError(
         'provider',
         'Failed to retrieve verified profile from identity provider',
+        { cause: error },
       );
     }
   }
@@ -127,8 +192,13 @@ export async function resolveCurrentUser(
       idpSubject: subject,
       email: primaryVerifiedEmail,
     });
-  } catch {
-    throw new IdentityInfrastructureError('persistence', 'Failed to provision local user identity');
+  } catch (error) {
+    logIdentityInfrastructureFailure('persistence', 'findOrCreateByIdpSubject', error);
+    throw new IdentityInfrastructureError(
+      'persistence',
+      'Failed to provision local user identity',
+      { cause: error },
+    );
   }
 
   if (provisioned.user.status !== 'active') {
