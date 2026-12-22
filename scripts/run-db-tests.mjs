@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +59,38 @@ async function runVitest(databaseUrl) {
   });
 }
 
+async function findFreePort(host = '127.0.0.1') {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close(() => reject(new Error('Failed to allocate an ephemeral TCP port')));
+        return;
+      }
+      const { port } = address;
+      server.close((err) => {
+        if (err) reject(err);
+        else resolve(port);
+      });
+    });
+  });
+}
+
+async function resolveTestPort() {
+  const configured = process.env.NIMPHY_TEST_PG_PORT;
+  if (configured !== undefined && configured.trim() !== '') {
+    const parsed = Number(configured);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+      throw new Error(`Invalid NIMPHY_TEST_PG_PORT: ${configured}`);
+    }
+    return parsed;
+  }
+  return findFreePort('127.0.0.1');
+}
+
 async function main() {
   if (process.env.DATABASE_URL) {
     console.log(
@@ -76,7 +109,7 @@ async function main() {
     process.exit(1);
   }
 
-  const testPort = 5433;
+  const testPort = await resolveTestPort();
   const tempDbDir = path.join(os.tmpdir(), `nimphy-pg-test-${Date.now()}`);
   const initdbExe = path.join(pgBinDir, process.platform === 'win32' ? 'initdb.exe' : 'initdb');
   const pgCtlExe = path.join(pgBinDir, process.platform === 'win32' ? 'pg_ctl.exe' : 'pg_ctl');
