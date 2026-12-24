@@ -50,11 +50,14 @@ describe('Database Foundation — Schema & Constraint Tests', () => {
         'orders',
         'payment_events',
         'price_points',
+        'recurring_payments',
         'revision_rule_pack_selections',
         'rule_packs',
+        'settlement_records',
         'subscription_entitlements',
         'subscription_plans',
         'subscriptions',
+        'webhook_events',
       ]);
     } finally {
       client.release();

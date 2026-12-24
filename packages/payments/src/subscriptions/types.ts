@@ -1,4 +1,12 @@
-import type { CurrencyCode, PlanId, SubscriptionId, UserId } from '@nimphy/domain';
+import type {
+  CurrencyCode,
+  PaymentCurrencyCode,
+  PlanId,
+  RecurringPaymentId,
+  SettlementRecordId,
+  SubscriptionId,
+  UserId,
+} from '@nimphy/domain';
 
 export const PLAN_TIERS = ['free', 'creator', 'publisher'] as const;
 export type PlanTier = (typeof PLAN_TIERS)[number];
@@ -124,6 +132,104 @@ export const RECURRING_PAYMENT_STATUSES = [
 ] as const;
 
 export type RecurringPaymentStatus = (typeof RECURRING_PAYMENT_STATUSES)[number];
+
+export const TERMINAL_RECURRING_PAYMENT_STATUSES = ['FAILED', 'REVERSED', 'REFUNDED'] as const;
+
+export type TerminalRecurringPaymentStatus = (typeof TERMINAL_RECURRING_PAYMENT_STATUSES)[number];
+
+export type RecurringPaymentTransitionEvent =
+  | 'SUBMITTED_TO_PSP'
+  | 'PAYMENT_SUCCEEDED'
+  | 'DEBIT_FAILED'
+  | 'REFUND_VERIFIED'
+  | 'REVERSAL_VERIFIED';
+
+export interface FxQuoteSnapshot {
+  readonly fxSource: string;
+  readonly fxRate: string;
+  readonly fxTimestampIso: string;
+  readonly baseUsdAmountMinor: number;
+  readonly convertedInrAmountMinor: number;
+  readonly roundingApplied: string;
+}
+
+export interface RecurringPaymentSnapshot {
+  readonly id: RecurringPaymentId;
+  readonly subscriptionId: SubscriptionId;
+  readonly userId: UserId;
+  readonly billingCycleNumber: number;
+  readonly attemptNumber: number;
+  readonly amountMinor: number;
+  readonly currency: PaymentCurrencyCode;
+  readonly status: RecurringPaymentStatus;
+  readonly providerKey: string | null;
+  readonly providerPaymentRef: string | null;
+}
+
+export interface RecurringPaymentEventEvidence {
+  readonly event: RecurringPaymentTransitionEvent;
+  readonly providerKey: string;
+  readonly providerPaymentRef: string;
+  readonly amountMinor: number;
+  readonly currency: PaymentCurrencyCode;
+  readonly failureCode?: string | null;
+}
+
+export const SETTLEMENT_STATUSES = [
+  'SETTLEMENT_PENDING',
+  'SETTLEMENT_COMPLETED',
+  'SETTLEMENT_DELAYED_OR_HELD',
+  'SETTLEMENT_FAILED',
+  'RECONCILED_OR_DISCREPANT',
+] as const;
+
+export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
+
+export const TERMINAL_SETTLEMENT_STATUSES = ['RECONCILED_OR_DISCREPANT'] as const;
+
+export type TerminalSettlementStatus = (typeof TERMINAL_SETTLEMENT_STATUSES)[number];
+
+export type SettlementTransitionEvent =
+  | 'PAYOUT_CREDITED'
+  | 'PAYOUT_HELD'
+  | 'PAYOUT_FAILED'
+  | 'HOLD_RELEASED_AND_SETTLED'
+  | 'PAYOUT_REINITIATED'
+  | 'RECONCILIATION_COMPLETED';
+
+export interface SettlementSnapshot {
+  readonly id: SettlementRecordId;
+  readonly recurringPaymentId: RecurringPaymentId;
+  readonly subscriptionId: SubscriptionId;
+  readonly userId: UserId;
+  readonly providerKey: string;
+  readonly providerPaymentRef: string | null;
+  readonly providerPayoutRef: string | null;
+  readonly grossAmountMinor: number;
+  readonly grossCurrency: PaymentCurrencyCode;
+  readonly providerFeeMinor: number;
+  readonly taxOrDeductionMinor: number;
+  readonly fxRate: string | null;
+  readonly netSettlementMinor: number;
+  readonly settlementCurrency: PaymentCurrencyCode;
+  readonly status: SettlementStatus;
+  readonly reconciliationDiffMinor: number | null;
+}
+
+export interface SettlementEventEvidence {
+  readonly event: SettlementTransitionEvent;
+  readonly providerKey: string;
+  readonly providerPaymentRef?: string | null;
+  readonly providerPayoutRef?: string | null;
+  readonly grossAmountMinor: number;
+  readonly grossCurrency: PaymentCurrencyCode;
+  readonly providerFeeMinor: number;
+  readonly taxOrDeductionMinor: number;
+  readonly fxRate?: string | null;
+  readonly netSettlementMinor: number;
+  readonly settlementCurrency: PaymentCurrencyCode;
+  readonly reconciliationDiffMinor?: number | null;
+}
 
 export interface ProviderTransactionRef {
   readonly providerKey: string;

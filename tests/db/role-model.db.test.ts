@@ -422,8 +422,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
     // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001–004
     const report = await runMigrations(migratorLoginPool, { migrationsDir: MIGRATIONS_DIR });
 
-    expect(report.totalMigrations).toBe(8);
-    expect(report.appliedCount).toBe(8);
+    expect(report.totalMigrations).toBe(9);
+    expect(report.appliedCount).toBe(9);
     expect(report.skippedCount).toBe(0);
     expect(report.migrations[0]?.name).toBe('initial_schema');
     expect(report.migrations[0]?.status).toBe('applied');
@@ -447,7 +447,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       const res = await client.query(
         'SELECT version, name FROM nimphy_meta.schema_migrations ORDER BY version ASC;',
       );
-      expect(res.rows).toHaveLength(8);
+      expect(res.rows).toHaveLength(9);
       expect(res.rows[0].version).toBe(1);
       expect(res.rows[0].name).toBe('initial_schema');
       expect(res.rows[1].version).toBe(2);
@@ -508,12 +508,15 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
         'orders',
         'payment_events',
         'price_points',
+        'recurring_payments',
         'revision_rule_pack_selections',
         'rule_packs',
         'schema_migrations',
+        'settlement_records',
         'subscription_entitlements',
         'subscription_plans',
         'subscriptions',
+        'webhook_events',
       ]);
       for (const row of tablesRes.rows) {
         expect(row.tableowner).toBe('nimphy_migrator');
@@ -982,8 +985,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
 
         try {
           const rep = await runMigrations(migTargetPool, { migrationsDir: MIGRATIONS_DIR });
-          expect(rep.appliedCount).toBe(8);
-          expect(rep.totalMigrations).toBe(8);
+          expect(rep.appliedCount).toBe(9);
+          expect(rep.totalMigrations).toBe(9);
         } finally {
           await migTargetPool.end();
         }

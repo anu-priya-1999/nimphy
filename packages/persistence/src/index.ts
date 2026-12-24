@@ -183,15 +183,21 @@ export type {
   DossierRepository,
 } from './dossiers/types';
 
-// Payments Claim/Lease SQL, Historical Entitlement Reader & Subscription Repository (STEP-024 / STEP-025)
+// Payments Claim/Lease SQL, Historical Entitlement Reader, Subscription Repository & Billing Expansion (STEP-024 / STEP-025 / STEP-028)
 export {
   claimPaymentEventForProcessing,
   fetchDuePaymentEventIds,
+  persistWebhookEvent,
+  claimWebhookEventForProcessing,
+  fetchDueWebhookEventIds,
+  redactWebhookEventRawBody,
   PgHistoricalCaseEntitlementRepository,
   createPgHistoricalCaseEntitlementRepository,
   PgSubscriptionRepository,
   createPgSubscriptionRepository,
   createPgSubscriptionRepositoryForTransaction,
+  PgSubscriptionBillingRepository,
+  createPgSubscriptionBillingRepository,
 } from './payments/index';
 export type {
   PaymentEventProcessingStatus,
@@ -208,4 +214,16 @@ export type {
   SubscriptionEntitlementRecord,
   CreatePendingSubscriptionInput,
   SubscriptionRepository,
+  PersistedRecurringPaymentStatus,
+  PersistedSettlementStatus,
+  RecurringPaymentRecord,
+  CreateRecurringPaymentInput,
+  SettlementRecord,
+  CreateSettlementRecordInput,
+  WebhookEventRecord,
+  PersistWebhookEventInput,
+  PersistWebhookEventResult,
+  ClaimWebhookEventInput,
+  ClaimWebhookEventResult,
+  SubscriptionBillingRepository,
 } from './payments/index';

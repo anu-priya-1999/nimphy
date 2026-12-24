@@ -8,12 +8,18 @@ import {
   isMemoId,
   isOrderId,
   isPaymentEventId,
+  isPlanId,
   isPricePointId,
+  isRecurringPaymentId,
   isRevisionId,
   isRulePackId,
   isRunId,
+  isSettlementRecordId,
+  isSubscriptionEntitlementId,
+  isSubscriptionId,
   isUserId,
   isUuidString,
+  isWebhookEventId,
   parseBrandedId,
   parseCaseId,
   parseDossierId,
@@ -22,11 +28,17 @@ import {
   parseMemoId,
   parseOrderId,
   parsePaymentEventId,
+  parsePlanId,
   parsePricePointId,
+  parseRecurringPaymentId,
   parseRevisionId,
   parseRulePackId,
   parseRunId,
+  parseSettlementRecordId,
+  parseSubscriptionEntitlementId,
+  parseSubscriptionId,
   parseUserId,
+  parseWebhookEventId,
 } from './branded-ids';
 
 describe('Branded Domain Identifiers', () => {
@@ -105,6 +117,12 @@ describe('Branded Domain Identifiers', () => {
       expect(parseOrderId(validUuid)).toBe(validUuid);
       expect(parsePaymentEventId(validUuid)).toBe(validUuid);
       expect(parseEntitlementId(validUuid)).toBe(validUuid);
+      expect(parsePlanId(validUuid)).toBe(validUuid);
+      expect(parseSubscriptionId(validUuid)).toBe(validUuid);
+      expect(parseSubscriptionEntitlementId(validUuid)).toBe(validUuid);
+      expect(parseRecurringPaymentId(validUuid)).toBe(validUuid);
+      expect(parseSettlementRecordId(validUuid)).toBe(validUuid);
+      expect(parseWebhookEventId(validUuid)).toBe(validUuid);
     });
 
     it('throws InvalidIdentifierError when invalid inputs are passed to specialized parsers', () => {
@@ -129,6 +147,12 @@ describe('Branded Domain Identifiers', () => {
       expect(isOrderId(validUuid)).toBe(true);
       expect(isPaymentEventId(validUuid)).toBe(true);
       expect(isEntitlementId(validUuid)).toBe(true);
+      expect(isPlanId(validUuid)).toBe(true);
+      expect(isSubscriptionId(validUuid)).toBe(true);
+      expect(isSubscriptionEntitlementId(validUuid)).toBe(true);
+      expect(isRecurringPaymentId(validUuid)).toBe(true);
+      expect(isSettlementRecordId(validUuid)).toBe(true);
+      expect(isWebhookEventId(validUuid)).toBe(true);
 
       expect(isUserId('invalid')).toBe(false);
       expect(isOrderId(123)).toBe(false);

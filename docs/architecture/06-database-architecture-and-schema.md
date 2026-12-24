@@ -531,3 +531,12 @@ HAVING count(*) > 1;
 ## 11. Audit requirements
 
 Record: sign-in events (if available), case/account deletion phases, order creation and every order transition, webhook intake outcome and event-status changes, operator requeues, entitlement grant/revoke, rule pack publish, export download, admin actions. Never store secrets, card data, PII, payloads or prompts.
+
+## 12. Subscription Persistence Expansion (`Migration 009`, `STEP-028`)
+
+Forward-only `009_subscription_persistence_expansion.sql` extends `008_subscription_foundation.sql` without modifying `008` or historical `orders`/`entitlements` (`007`):
+- **`subscriptions` FX provenance columns:** Nullable `confirmed_amount_minor`, `confirmed_currency`, and `fx_snapshot` (`jsonb`) preserve confirmed recurring amounts so FX fluctuations never silently modify existing debits (`STEP-027` `OQ-015-03`).
+- **`recurring_payments`:** Tracks individual billing-cycle debit attempts (`INITIATED`, `PENDING`, `SUCCESSFUL`, `FAILED`, `REVERSED`, `REFUNDED`), enforcing `UNIQUE (subscription_id, billing_cycle_number, attempt_number)`, partial unique `recurring_payments_one_successful_per_cycle`, and provider-scoped `recurring_payments_provider_ref_uq`.
+- **`settlement_records`:** Tracks merchant bank payouts and reconciliation (`SETTLEMENT_PENDING`, `SETTLEMENT_COMPLETED`, `SETTLEMENT_DELAYED_OR_HELD`, `SETTLEMENT_FAILED`, `RECONCILED_OR_DISCREPANT`) with `UNIQUE (recurring_payment_id)`, integer minor-unit gross/fee/tax/net amounts, exact decimal string `fx_rate`, and `reconciliation_diff_minor`.
+- **`webhook_events`:** Generalized provider-scoped inbox enforcing `UNIQUE (provider_key, provider_event_id)`, `nimphy_enforce_webhook_event_immutability()` trigger (append-only identity/summary, one-way `raw_body` redaction, no `DELETE`), and lease-based `FOR UPDATE SKIP LOCKED` claiming.
+- **Least-privilege grants:** `nimphy_app` has `SELECT, INSERT, UPDATE` (`REVOKE DELETE`); `nimphy_purge` has `INSERT, UPDATE, DELETE` revoked.

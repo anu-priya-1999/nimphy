@@ -32,13 +32,13 @@ describe('Database Foundation — Migration Runner Tests', () => {
     }
   });
 
-  it('runs migrations 001–008 on an empty database successfully', async () => {
+  it('runs migrations 001–009 on an empty database successfully', async () => {
     const report = await runMigrations(pool, { migrationsDir: MIGRATIONS_DIR });
 
-    expect(report.totalMigrations).toBe(8);
-    expect(report.appliedCount).toBe(8);
+    expect(report.totalMigrations).toBe(9);
+    expect(report.appliedCount).toBe(9);
     expect(report.skippedCount).toBe(0);
-    expect(report.migrations).toHaveLength(8);
+    expect(report.migrations).toHaveLength(9);
     expect(report.migrations[0]?.version).toBe(1);
     expect(report.migrations[0]?.status).toBe('applied');
     expect(report.migrations[1]?.version).toBe(2);
@@ -55,6 +55,8 @@ describe('Database Foundation — Migration Runner Tests', () => {
     expect(report.migrations[6]?.status).toBe('applied');
     expect(report.migrations[7]?.version).toBe(8);
     expect(report.migrations[7]?.status).toBe('applied');
+    expect(report.migrations[8]?.version).toBe(9);
+    expect(report.migrations[8]?.status).toBe('applied');
 
     // Verify metadata table was created in nimphy_meta
     const client = await pool.connect();
@@ -62,7 +64,7 @@ describe('Database Foundation — Migration Runner Tests', () => {
       const res = await client.query(
         'SELECT version, name, checksum, applied_at FROM nimphy_meta.schema_migrations ORDER BY version ASC;',
       );
-      expect(res.rows).toHaveLength(8);
+      expect(res.rows).toHaveLength(9);
       const row = res.rows[0];
       expect(row.version).toBe(1);
       expect(row.name).toBe('initial_schema');
@@ -82,6 +84,8 @@ describe('Database Foundation — Migration Runner Tests', () => {
       expect(res.rows[6].name).toBe('payments_schema');
       expect(res.rows[7].version).toBe(8);
       expect(res.rows[7].name).toBe('subscription_foundation');
+      expect(res.rows[8].version).toBe(9);
+      expect(res.rows[8].name).toBe('subscription_persistence_expansion');
     } finally {
       client.release();
     }
@@ -91,8 +95,8 @@ describe('Database Foundation — Migration Runner Tests', () => {
     const report = await runMigrations(pool, { migrationsDir: MIGRATIONS_DIR });
 
     expect(report.appliedCount).toBe(0);
-    expect(report.skippedCount).toBe(8);
-    expect(report.totalMigrations).toBe(8);
+    expect(report.skippedCount).toBe(9);
+    expect(report.totalMigrations).toBe(9);
     expect(report.migrations[0]?.status).toBe('skipped');
     expect(report.migrations[1]?.status).toBe('skipped');
     expect(report.migrations[2]?.status).toBe('skipped');
@@ -101,14 +105,15 @@ describe('Database Foundation — Migration Runner Tests', () => {
     expect(report.migrations[5]?.status).toBe('skipped');
     expect(report.migrations[6]?.status).toBe('skipped');
     expect(report.migrations[7]?.status).toBe('skipped');
+    expect(report.migrations[8]?.status).toBe('skipped');
 
-    // Confirm schema_migrations table still has exactly 8 rows
+    // Confirm schema_migrations table still has exactly 9 rows
     const client = await pool.connect();
     try {
       const res = await client.query(
         'SELECT COUNT(*)::int as count FROM nimphy_meta.schema_migrations;',
       );
-      expect(res.rows[0].count).toBe(8);
+      expect(res.rows[0].count).toBe(9);
     } finally {
       client.release();
     }

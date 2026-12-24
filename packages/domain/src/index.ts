@@ -31,14 +31,23 @@ export {
 // Currency
 export {
   SUPPORTED_CURRENCIES,
+  SUPPORTED_PAYMENT_CURRENCIES,
   CURRENCY_METADATA,
+  PAYMENT_CURRENCY_METADATA,
   type CurrencyCode,
+  type PaymentCurrencyCode,
   type CurrencyMetadata,
+  type PaymentCurrencyMetadata,
   isSupportedCurrency,
+  isSupportedPaymentCurrency,
   assertSupportedCurrency,
+  assertSupportedPaymentCurrency,
   parseCurrencyCode,
+  parsePaymentCurrencyCode,
   getCurrencyMetadata,
+  getPaymentCurrencyMetadata,
   getMinorUnitExponent,
+  getPaymentMinorUnitExponent,
 } from './money';
 
 // Money Value Object
@@ -75,6 +84,9 @@ export {
   type PlanId,
   type SubscriptionId,
   type SubscriptionEntitlementId,
+  type RecurringPaymentId,
+  type SettlementRecordId,
+  type WebhookEventId,
   isUuidString,
   parseBrandedId,
   parseUserId,
@@ -92,6 +104,9 @@ export {
   parsePlanId,
   parseSubscriptionId,
   parseSubscriptionEntitlementId,
+  parseRecurringPaymentId,
+  parseSettlementRecordId,
+  parseWebhookEventId,
   isUserId,
   isCaseId,
   isRevisionId,
@@ -107,6 +122,9 @@ export {
   isPlanId,
   isSubscriptionId,
   isSubscriptionEntitlementId,
+  isRecurringPaymentId,
+  isSettlementRecordId,
+  isWebhookEventId,
 } from './identifiers';
 
 // Canonical JSON and SHA-256 Hashing

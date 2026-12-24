@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { UnsupportedCurrencyError } from '../errors/domain-error';
 import {
   CURRENCY_METADATA,
+  PAYMENT_CURRENCY_METADATA,
   SUPPORTED_CURRENCIES,
+  SUPPORTED_PAYMENT_CURRENCIES,
   assertSupportedCurrency,
+  assertSupportedPaymentCurrency,
   getCurrencyMetadata,
   getMinorUnitExponent,
+  getPaymentMinorUnitExponent,
   isSupportedCurrency,
+  isSupportedPaymentCurrency,
   parseCurrencyCode,
+  parsePaymentCurrencyCode,
 } from './currency';
 
 describe('Currency Primitives and Metadata', () => {
@@ -138,6 +144,35 @@ describe('Currency Primitives and Metadata', () => {
 
     it('returns 0 for zero-decimal currencies like JPY', () => {
       expect(getMinorUnitExponent('JPY')).toBe(0);
+    });
+  });
+
+  describe('Payment currencies (distinguished from calculation currencies)', () => {
+    it('includes INR in SUPPORTED_PAYMENT_CURRENCIES while keeping INR out of calculation SUPPORTED_CURRENCIES', () => {
+      expect(SUPPORTED_PAYMENT_CURRENCIES).toEqual([
+        'USD',
+        'EUR',
+        'GBP',
+        'CAD',
+        'AUD',
+        'JPY',
+        'INR',
+      ]);
+      expect(Object.isFrozen(SUPPORTED_PAYMENT_CURRENCIES)).toBe(true);
+      expect(isSupportedCurrency('INR')).toBe(false);
+      expect(isSupportedPaymentCurrency('INR')).toBe(true);
+      expect(isSupportedPaymentCurrency('USD')).toBe(true);
+      expect(isSupportedPaymentCurrency('XXX')).toBe(false);
+    });
+
+    it('validates and parses INR and international payment currencies and rejects unsupported codes', () => {
+      expect(parsePaymentCurrencyCode(' inr ')).toBe('INR');
+      expect(parsePaymentCurrencyCode('usd')).toBe('USD');
+      expect(() => parsePaymentCurrencyCode('XXX')).toThrow(UnsupportedCurrencyError);
+      expect(() => assertSupportedPaymentCurrency('ZZZ')).toThrow(UnsupportedCurrencyError);
+      expect(PAYMENT_CURRENCY_METADATA.INR.minorUnitExponent).toBe(2);
+      expect(getPaymentMinorUnitExponent('INR')).toBe(2);
+      expect(getPaymentMinorUnitExponent('JPY')).toBe(0);
     });
   });
 });

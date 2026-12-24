@@ -207,6 +207,7 @@ The prior unimplemented Phase 6 drafts (`STEP-026` Canonical capture `EP-023`, `
 - **Documentation & Learning Deliverables:** Update doc 02, doc 08 §16, `ADR-027`, `docs/DESIGN.md`, `prompts/step-27.md`, `learning/{implementation,interviews,notes}/step-27-*.md`.
 
 ### STEP-028 Subscription domain and persistence model (Remaining Schema Expansion)
+- **Status:** **Implemented & Verified (`2026-12-23`).**
 - **Objective & Scope:** Implement pure recurring-payment and settlement state machines in `@nimphy/payments` (zero I/O, depending only on `@nimphy/domain`) and a new forward-only Migration `009` (expected version `009`, extending `008_subscription_foundation.sql` without renaming or rewriting `008`) for `recurring_payments`, `settlement_records`, and generalized `webhook_events` / provider-scoped inbox, without modifying historical `orders`/`entitlements` semantics.
 - **Explicit Non-Goals:** Calling live PSP APIs, building checkout UI, rewriting `008_subscription_foundation.sql`, or altering historical `007_payments_schema.sql` rows.
 - **Dependencies:** `024`, `025`, `027`.
