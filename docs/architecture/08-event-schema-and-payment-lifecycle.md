@@ -536,7 +536,7 @@ An inspection of the local `STEP-025` implementation (no code modified in this d
 - **Tests inspected:** `packages/payments/src/**/*.test.ts`, `apps/web/lib/payments/payments-api.test.ts`, `apps/web/lib/payments/paypal-sandbox-adapter.test.ts`, `tests/db/step-024-payments-schema.db.test.ts`, `tests/db/step-025-orders-repository.db.test.ts`.
 
 ### 12.2 Reuse-vs-Replacement Recommendation
-**Recommendation: Option 2 — Extract selected shared infrastructure into reusable payment-provider components before retiring the legacy one-time checkout UX (`STEP-038`), while keeping `STEP-025` as an accurate historical record.**
+**Recommendation: Option 2 — Extract selected shared infrastructure into reusable payment-provider components before retiring the legacy one-time checkout UX (`STEP-038`), while keeping `STEP-025` as an accurate historical record.** *(Status: `STEP-029` completed the provider-neutral extraction of `PaymentError` classification/redaction, `computeUuidV5`, hardened `SubscriptionProviderPort` + `ProviderCapabilities`, regional fake adapters, and `fetchWithTimeout` in `apps/web/lib/payments/fetch-with-timeout.ts`, while keeping PayPal-specific `PayPal-Request-Id` derivation isolated in `packages/payments/src/paypal/`.)*
 
 | Component | Classification | Rationale & Disposition |
 |---|---|---|

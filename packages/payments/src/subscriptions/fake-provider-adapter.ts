@@ -1,12 +1,16 @@
-import type { CurrencyCode } from '@nimphy/domain';
+import type { PaymentCurrencyCode } from '@nimphy/domain';
 import { PaymentConfigError } from '../errors/payment-error';
-import type {
-  CancelSubscriptionRequest,
-  CancelSubscriptionResult,
-  CreateSubscriptionSessionRequest,
-  CreateSubscriptionSessionResult,
-  ProviderSubscriptionStatusResult,
-  SubscriptionProviderPort,
+import {
+  validateCancelSubscriptionRequest,
+  validateCreateSubscriptionSessionRequest,
+  validateProviderSubscriptionRef,
+  type CancelSubscriptionRequest,
+  type CancelSubscriptionResult,
+  type CreateSubscriptionSessionRequest,
+  type CreateSubscriptionSessionResult,
+  type ProviderCapabilities,
+  type ProviderSubscriptionStatusResult,
+  type SubscriptionProviderPort,
 } from './provider-port';
 import type { SubscriptionStatus } from './types';
 
@@ -25,7 +29,8 @@ interface StoredFakeSubscription {
  */
 export class FakeSubscriptionProviderAdapter implements SubscriptionProviderPort {
   readonly providerKey: string;
-  readonly supportedCurrencies: readonly CurrencyCode[];
+  readonly supportedCurrencies: readonly PaymentCurrencyCode[];
+  readonly capabilities: ProviderCapabilities;
 
   private readonly byRef = new Map<string, StoredFakeSubscription>();
   private readonly byIdempotencyKey = new Map<string, StoredFakeSubscription>();
@@ -33,10 +38,19 @@ export class FakeSubscriptionProviderAdapter implements SubscriptionProviderPort
 
   constructor(options?: {
     readonly providerKey?: string;
-    readonly supportedCurrencies?: readonly CurrencyCode[];
+    readonly supportedCurrencies?: readonly PaymentCurrencyCode[];
   }) {
     this.providerKey = options?.providerKey ?? 'fake_subscription_provider';
     this.supportedCurrencies = options?.supportedCurrencies ?? ['USD', 'EUR', 'GBP'];
+    this.capabilities = {
+      supportedCurrencies: this.supportedCurrencies,
+      supportedBillingIntervals: ['monthly', 'annual'],
+      supportsPreDebitNotification: false,
+      supportsCustomerMandatePause: false,
+      supportsCancelAtPeriodEnd: true,
+      supportsImmediateCancel: true,
+      supportsSettlementLookup: false,
+    };
   }
 
   async createSubscriptionSession(
@@ -45,8 +59,10 @@ export class FakeSubscriptionProviderAdapter implements SubscriptionProviderPort
     if (!this.supportedCurrencies.includes(request.currency)) {
       throw new PaymentConfigError(
         `Provider "${this.providerKey}" does not support currency "${request.currency}"`,
+        { providerKey: this.providerKey, correlationId: request.correlationId },
       );
     }
+    validateCreateSubscriptionSessionRequest(request, this);
 
     const existing = this.byIdempotencyKey.get(request.idempotencyKey);
     if (existing) {
@@ -83,10 +99,12 @@ export class FakeSubscriptionProviderAdapter implements SubscriptionProviderPort
   async getSubscriptionStatus(
     providerSubscriptionRef: string,
   ): Promise<ProviderSubscriptionStatusResult> {
+    validateProviderSubscriptionRef(providerSubscriptionRef, this.providerKey);
     const record = this.byRef.get(providerSubscriptionRef);
     if (!record) {
       throw new PaymentConfigError(
         `Unknown provider subscription reference "${providerSubscriptionRef}"`,
+        { providerKey: this.providerKey },
       );
     }
 
@@ -100,10 +118,12 @@ export class FakeSubscriptionProviderAdapter implements SubscriptionProviderPort
   }
 
   async cancelSubscription(request: CancelSubscriptionRequest): Promise<CancelSubscriptionResult> {
+    validateCancelSubscriptionRequest(request, this);
     const record = this.byRef.get(request.providerSubscriptionRef);
     if (!record) {
       throw new PaymentConfigError(
         `Unknown provider subscription reference "${request.providerSubscriptionRef}"`,
+        { providerKey: this.providerKey, correlationId: request.correlationId },
       );
     }
 
@@ -128,6 +148,7 @@ export class FakeSubscriptionProviderAdapter implements SubscriptionProviderPort
     if (!record) {
       throw new PaymentConfigError(
         `Unknown provider subscription reference "${providerSubscriptionRef}"`,
+        { providerKey: this.providerKey },
       );
     }
     record.status = 'ACTIVE';

@@ -5,4 +5,7 @@ export * from './recurring-payment-state-machine';
 export * from './settlement-state-machine';
 export * from './entitlement-resolver';
 export * from './provider-port';
+export * from './fake-adapter-support';
 export * from './fake-provider-adapter';
+export * from './fake-upi-autopay-adapter';
+export * from './fake-paypal-subscriptions-adapter';

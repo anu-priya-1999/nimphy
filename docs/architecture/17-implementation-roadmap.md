@@ -216,6 +216,7 @@ The prior unimplemented Phase 6 drafts (`STEP-026` Canonical capture `EP-023`, `
 - **Documentation & Learning Deliverables:** Update doc 06, doc 08, `docs/DESIGN.md`, `prompts/step-028.md`, `learning/{implementation,interviews,notes}/step-028-subscription-domain-schema.md`.
 
 ### STEP-029 Reusable provider contracts, hardening and utilities
+- **Status:** **Implemented & Verified (`2026-12-24`).**
 - **Objective & Scope:** Harden `SubscriptionProviderPort` (introduced initially in `STEP-025`) with full contract tests, extract genuinely provider-neutral utilities (`PaymentError` base + `PaymentConfigError` + `redactString`, generic `computeUuidV5` utility, generic `fetchWithTimeout` helper, `webhook-backoff.ts`) while keeping PayPal-specific protocol details (OAuth2 single-flight cache, `/v1/notifications/verify-webhook-signature`, `NIMPHY_PAYPAL_REQUEST_NAMESPACE` / `PayPal-Request-Id` derivation, and PayPal error mapping) isolated in the PayPal module, and build provider-specific deterministic fake adapters for India UPI AutoPay and PayPal Subscriptions without forcing heterogeneous provider protocols into one implementation.
 - **Explicit Non-Goals:** Live PSP HTTP calls (`STEP-030`/`STEP-031`), UI components (`STEP-032`), or deleting legacy Orders v2 files yet (`STEP-038`).
 - **Dependencies:** `025`, `028`.

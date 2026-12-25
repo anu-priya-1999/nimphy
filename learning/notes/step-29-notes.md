@@ -1,0 +1,15 @@
+# STEP-029 Engineering Reference Notes
+
+- **Dependency Direction:** `@nimphy/payments` -> `@nimphy/domain` only (zero network, zero DB, zero PSP SDKs). Regional fake adapters share `fake-adapter-support.ts` rather than importing each other.
+- **Error Classification:**
+  - Retryable (`retryable: true`): `PaymentProviderUnavailableError` (unless `retryable: false` is explicitly set, e.g., caller-initiated `AbortSignal` cancellation).
+  - Non-retryable (`retryable: false`): `PaymentConfigError` (preserves `providerKey`, `correlationId`, and `details` while forcing `retryable: false`), `PaymentProviderAuthError`, `PaymentProviderRejectedError`, `PaymentProviderResponseInvalidError`, `PaymentUnsupportedCapabilityError`, `PaymentWebhookSignatureError`, `PaymentIdempotencyConflictError`.
+- **UUIDv5 Key Derivation:** `computeUuidV5(namespaceUuid, name)` uses pure TypeScript SHA-1 + RFC 4122/9562 version/variant bits; `deriveProviderIdempotencyKey` encodes component tuples canonically via `JSON.stringify` to prevent delimiter collisions; PayPal's 38-character `PayPal-Request-Id` derivation (`derivePayPalSubscriptionRequestId`) stays isolated in `packages/payments/src/paypal/request-id.ts` and is used for both create and cancel operations.
+- **Idempotency & Lifecycle Fidelity in Fake Adapters:**
+  - Create-session fingerprints include `subscriptionId`, `userId`, `planId`, `planTier`, `billingInterval`, `currency`, `amountMinor`, `returnUrl`, and `cancelUrl`, while excluding per-attempt `correlationId`.
+  - Both regional fake adapters enforce deterministic cancellation idempotency (replay on identical `[providerSubscriptionRef, cancelAtPeriodEnd]`, `PaymentIdempotencyConflictError` on mismatch).
+  - Payment success/failure events record `RecurringPaymentEventEvidence` independently and never reactivate `CANCELLED_AT_PERIOD_END`, `CANCELLED_IMMEDIATELY`, `EXPIRED`, or `SUSPENDED_OR_REVOKED` subscriptions.
+  - PayPal settlement simulation validates amounts and requires explicit positive `fxRate` and `netSettlementInrMinor` for completed cross-currency settlements.
+- **ProviderCapabilities Contract Gap:** `SubscriptionProviderPort` currently exposes `createSubscriptionSession`, `getSubscriptionStatus`, and `cancelSubscription`; `supportsCustomerMandatePause` (`STEP-030`/`STEP-031`) and `supportsSettlementLookup` (`STEP-037`) remain `false` until those port methods are added.
+- **Webhook Normalization Contract:** `NormalizedSubscriptionWebhookEvent` defines the provider-neutral envelope for `STEP-033` without exposing raw PSP payloads or headers.
+- **HTTP Timeout & Security Wrapper:** `fetchWithTimeout` (headers-only deadline) and `fetchTextWithTimeout` / `fetchJsonWithTimeout` (end-to-end deadline including body consumption) in `apps/web/lib/payments/fetch-with-timeout.ts` require HTTPS in production (allowing plain HTTP only for loopback endpoints outside production), compose caller `AbortSignal` with the timeout `AbortController`, distinguish caller cancellation (`retryable: false`) from timeouts/network failures (`retryable: true`), clean up timers/listeners in `finally`, and redact secrets.
