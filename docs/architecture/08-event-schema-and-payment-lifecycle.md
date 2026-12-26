@@ -731,5 +731,5 @@ stateDiagram-v2
   - `STEP-027`: Final pricing, Free quota policy & period boundaries, grace/retry/refund policy (`OQ-015`–`OQ-017`).
   - `STEP-028`: Remaining schema expansion (Migration `009` for `recurring_payments`, `settlement_records`, generalized `webhook_events`) and pure recurring-payment/settlement state machines.
   - `STEP-029`: Provider-contract hardening, contract tests, and provider-neutral utility extraction (`PaymentError`, `computeUuidV5`, `fetchWithTimeout`, `webhook-backoff.ts`).
-  - `STEP-030` / `STEP-031`: Live India UPI AutoPay & International PayPal Subscriptions adapters.
+  - `STEP-030` / `STEP-031`: Live India UPI AutoPay & International PayPal Subscriptions adapters (`STEP-030` provider-neutral mandate pause/resume, recurring debit contracts, RBI ₹15,000 AFA & dynamic INR quote helpers, raw-body HMAC-SHA256 webhook signature verifier, and strict sandbox-only `CashfreeUpiAutoPaySandboxAdapter` in `apps/web/lib/payments/cashfree/` implemented `2026-12-26`; real sandbox smoke tests pending sandbox credentials and production activation gated on `OQ-018`).
   - `STEP-035`: Concurrency-safe usage-metering & quota enforcement across gated endpoints.

@@ -13,6 +13,7 @@ export * from './types';
 export * from './errors';
 export * from './utils';
 export * from './paypal';
+export * from './upi-autopay';
 export * from './order-state-machine';
 export * from './settle-capture';
 export * from './webhook-backoff';

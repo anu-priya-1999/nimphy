@@ -88,19 +88,19 @@ function createCallerAbortedError(
   });
 }
 
-function mapFetchFailure(
+function createFetchFailure(
   error: unknown,
   timedOut: boolean,
   callerAborted: boolean,
   timeoutMs: number,
   options?: FetchWithTimeoutOptions,
-): never {
+): Error {
   if (callerAborted) {
-    throw createCallerAbortedError(options);
+    return createCallerAbortedError(options);
   }
 
   if (timedOut) {
-    throw new PaymentProviderUnavailableError(`PSP HTTP request timed out after ${timeoutMs}ms`, {
+    return new PaymentProviderUnavailableError(`PSP HTTP request timed out after ${timeoutMs}ms`, {
       providerKey: options?.providerKey,
       correlationId: options?.correlationId,
       retryable: true,
@@ -109,11 +109,11 @@ function mapFetchFailure(
   }
 
   if (error instanceof PaymentError) {
-    throw error;
+    return error;
   }
 
   const rawMessage = error instanceof Error ? error.message : 'unknown error';
-  throw new PaymentProviderUnavailableError(`PSP HTTP request failed: ${rawMessage}`, {
+  return new PaymentProviderUnavailableError(`PSP HTTP request failed: ${rawMessage}`, {
     providerKey: options?.providerKey,
     correlationId: options?.correlationId,
     retryable: true,
@@ -183,7 +183,7 @@ async function executeWithDeadline<T>(
     });
     return await consumeResponse(response, controller.signal);
   } catch (error) {
-    return mapFetchFailure(error, timedOut, callerAborted, timeoutMs, options);
+    throw createFetchFailure(error, timedOut, callerAborted, timeoutMs, options);
   } finally {
     clearTimeout(timeoutHandle);
     callerSignal?.removeEventListener('abort', onCallerAbort);

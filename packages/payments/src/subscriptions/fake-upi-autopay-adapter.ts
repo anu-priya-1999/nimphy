@@ -18,15 +18,26 @@ import {
 import {
   validateCancelSubscriptionRequest,
   validateCreateSubscriptionSessionRequest,
+  validateMandatePauseRequest,
+  validateMandateResumeRequest,
   validateProviderSubscriptionRef,
+  validateRecurringDebitRequest,
   type CancelSubscriptionRequest,
   type CancelSubscriptionResult,
   type CreateSubscriptionSessionRequest,
   type CreateSubscriptionSessionResult,
+  type MandatePauseRequest,
+  type MandatePauseResult,
+  type MandateResumeRequest,
+  type MandateResumeResult,
+  type MandateState,
   type ProviderCapabilities,
   type ProviderSubscriptionStatusResult,
+  type RecurringDebitRequest,
+  type RecurringDebitResult,
   type SubscriptionProviderPort,
 } from './provider-port';
+import { evaluateUpiDebitAfaRequirement } from '../upi-autopay/rbi-rules';
 import type {
   PaidBillingInterval,
   RecurringPaymentEventEvidence,
@@ -74,6 +85,7 @@ interface StoredUpiMandate {
   readonly amountMinor: number;
   readonly currency: PaymentCurrencyCode;
   status: SubscriptionStatus;
+  mandateState: MandateState;
   currentPeriodStartIso: string | null;
   currentPeriodEndIso: string | null;
   readonly authorizationUrl: string;
@@ -82,6 +94,21 @@ interface StoredUpiMandate {
 interface StoredUpiCancellation {
   readonly requestFingerprint: string;
   readonly result: CancelSubscriptionResult;
+}
+
+interface StoredUpiPause {
+  readonly requestFingerprint: string;
+  readonly result: MandatePauseResult;
+}
+
+interface StoredUpiResume {
+  readonly requestFingerprint: string;
+  readonly result: MandateResumeResult;
+}
+
+interface StoredUpiDebit {
+  readonly requestFingerprint: string;
+  readonly result: RecurringDebitResult;
 }
 
 function throwConfiguredFailure(
@@ -130,10 +157,15 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
   private readonly byRef = new Map<string, StoredUpiMandate>();
   private readonly byIdempotencyKey = new Map<string, StoredUpiMandate>();
   private readonly cancelByIdempotencyKey = new Map<string, StoredUpiCancellation>();
+  private readonly pauseByIdempotencyKey = new Map<string, StoredUpiPause>();
+  private readonly resumeByIdempotencyKey = new Map<string, StoredUpiResume>();
+  private readonly debitByIdempotencyKey = new Map<string, StoredUpiDebit>();
   private readonly preDebitNotifications: UpiPreDebitNotificationRecord[] = [];
   private readonly paymentEvents = new Map<string, RecurringPaymentEventEvidence[]>();
   private readonly settlementEvents = new Map<string, SettlementEventEvidence[]>();
   private failureMode: FakeProviderFailureMode = 'none';
+  private nextDebitOutcome: 'success' | 'failure' = 'success';
+  private nextDebitFailureCode: string | null = null;
   private sequence = 0;
   private paymentSequence = 0;
 
@@ -148,7 +180,7 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
       supportedCurrencies: this.supportedCurrencies,
       supportedBillingIntervals: options?.supportedBillingIntervals ?? ['monthly', 'annual'],
       supportsPreDebitNotification: true,
-      supportsCustomerMandatePause: false,
+      supportsCustomerMandatePause: true,
       supportsCancelAtPeriodEnd: true,
       supportsImmediateCancel: true,
       supportsSettlementLookup: false,
@@ -157,6 +189,11 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
 
   setFailureMode(mode: FakeProviderFailureMode): void {
     this.failureMode = mode;
+  }
+
+  setNextDebitOutcome(outcome: 'success' | 'failure', failureCode?: string): void {
+    this.nextDebitOutcome = outcome;
+    this.nextDebitFailureCode = failureCode ?? null;
   }
 
   async createSubscriptionSession(
@@ -191,6 +228,7 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
       amountMinor: request.amountMinor,
       currency: request.currency,
       status: 'AUTHORIZATION_PENDING',
+      mandateState: 'PENDING_AUTHORIZATION',
       currentPeriodStartIso: null,
       currentPeriodEndIso: null,
       authorizationUrl: `https://fake-upi.invalid/mandate/${ref}`,
@@ -257,6 +295,9 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
     }
 
     record.status = request.cancelAtPeriodEnd ? 'CANCELLED_AT_PERIOD_END' : 'CANCELLED_IMMEDIATELY';
+    if (!request.cancelAtPeriodEnd) {
+      record.mandateState = 'REVOKED';
+    }
 
     const result: CancelSubscriptionResult = {
       providerKey: this.providerKey,
@@ -270,6 +311,150 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
     return { ...result };
   }
 
+  async pauseMandate(request: MandatePauseRequest): Promise<MandatePauseResult> {
+    validateMandatePauseRequest(request, this);
+    throwConfiguredFailure(this.failureMode, this.providerKey, request.correlationId);
+
+    const fingerprint = JSON.stringify([request.providerSubscriptionRef, request.reason ?? null]);
+    const existing = this.pauseByIdempotencyKey.get(request.idempotencyKey);
+    if (existing) {
+      if (existing.requestFingerprint !== fingerprint) {
+        throw new PaymentIdempotencyConflictError(
+          `Pause idempotency key "${request.idempotencyKey}" already used with different parameters`,
+          { providerKey: this.providerKey, correlationId: request.correlationId },
+        );
+      }
+      return { ...existing.result };
+    }
+
+    const record = this.requireRecord(request.providerSubscriptionRef);
+    if (record.mandateState !== 'ACTIVE') {
+      throw new PaymentProviderRejectedError(
+        `Cannot pause UPI mandate in state "${record.mandateState}"`,
+        { providerKey: this.providerKey, correlationId: request.correlationId },
+      );
+    }
+
+    record.mandateState = 'PAUSED';
+    const result: MandatePauseResult = {
+      providerKey: this.providerKey,
+      providerSubscriptionRef: record.providerSubscriptionRef,
+      mandateState: record.mandateState,
+      providerStatus: record.status,
+    };
+    this.pauseByIdempotencyKey.set(request.idempotencyKey, {
+      requestFingerprint: fingerprint,
+      result,
+    });
+    return { ...result };
+  }
+
+  async resumeMandate(request: MandateResumeRequest): Promise<MandateResumeResult> {
+    validateMandateResumeRequest(request, this);
+    throwConfiguredFailure(this.failureMode, this.providerKey, request.correlationId);
+
+    const fingerprint = JSON.stringify([request.providerSubscriptionRef]);
+    const existing = this.resumeByIdempotencyKey.get(request.idempotencyKey);
+    if (existing) {
+      if (existing.requestFingerprint !== fingerprint) {
+        throw new PaymentIdempotencyConflictError(
+          `Resume idempotency key "${request.idempotencyKey}" already used with different parameters`,
+          { providerKey: this.providerKey, correlationId: request.correlationId },
+        );
+      }
+      return { ...existing.result };
+    }
+
+    const record = this.requireRecord(request.providerSubscriptionRef);
+    if (record.mandateState !== 'PAUSED') {
+      throw new PaymentProviderRejectedError(
+        `Cannot resume UPI mandate in state "${record.mandateState}"`,
+        { providerKey: this.providerKey, correlationId: request.correlationId },
+      );
+    }
+
+    record.mandateState = 'ACTIVE';
+    const result: MandateResumeResult = {
+      providerKey: this.providerKey,
+      providerSubscriptionRef: record.providerSubscriptionRef,
+      mandateState: record.mandateState,
+      providerStatus: record.status,
+    };
+    this.resumeByIdempotencyKey.set(request.idempotencyKey, {
+      requestFingerprint: fingerprint,
+      result,
+    });
+    return { ...result };
+  }
+
+  async initiateRecurringDebit(request: RecurringDebitRequest): Promise<RecurringDebitResult> {
+    validateRecurringDebitRequest(request, this);
+    throwConfiguredFailure(this.failureMode, this.providerKey, request.correlationId);
+
+    const fingerprint = JSON.stringify([
+      request.providerSubscriptionRef,
+      request.billingCycleNumber,
+      request.amountMinor,
+      request.currency,
+    ]);
+    const existing = this.debitByIdempotencyKey.get(request.idempotencyKey);
+    if (existing) {
+      if (existing.requestFingerprint !== fingerprint) {
+        throw new PaymentIdempotencyConflictError(
+          `Recurring debit idempotency key "${request.idempotencyKey}" already used with different parameters`,
+          { providerKey: this.providerKey, correlationId: request.correlationId },
+        );
+      }
+      return { ...existing.result };
+    }
+
+    const record = this.requireRecord(request.providerSubscriptionRef);
+    if (record.mandateState !== 'ACTIVE') {
+      throw new PaymentProviderRejectedError(
+        `Cannot initiate recurring debit when mandate state is "${record.mandateState}"`,
+        { providerKey: this.providerKey, correlationId: request.correlationId },
+      );
+    }
+
+    if (request.amountMinor > record.amountMinor) {
+      throw new PaymentProviderRejectedError(
+        'Requested recurring debit exceeds authorized UPI mandate amount',
+        { providerKey: this.providerKey, correlationId: request.correlationId },
+      );
+    }
+
+    const afaCheck = evaluateUpiDebitAfaRequirement(request.amountMinor, request.currency);
+    if (afaCheck.requiresPerCycleAfa && !request.afaVerified) {
+      throw new PaymentProviderRejectedError(
+        'Recurring debit above ₹15,000 requires verified per-cycle AFA',
+        { providerKey: this.providerKey, correlationId: request.correlationId },
+      );
+    }
+
+    const evidence = this.simulateRecurringDebitForTest(
+      request.providerSubscriptionRef,
+      this.nextDebitOutcome,
+      this.nextDebitFailureCode ?? undefined,
+    );
+
+    const result: RecurringDebitResult = {
+      providerKey: this.providerKey,
+      providerSubscriptionRef: record.providerSubscriptionRef,
+      providerPaymentRef: evidence.providerPaymentRef,
+      status: evidence.event === 'PAYMENT_SUCCEEDED' ? 'SUCCESSFUL' : 'FAILED',
+      failureCode: evidence.failureCode ?? null,
+    };
+    this.debitByIdempotencyKey.set(request.idempotencyKey, {
+      requestFingerprint: fingerprint,
+      result,
+    });
+    return { ...result };
+  }
+
+  getMandateState(providerSubscriptionRef: string): MandateState {
+    return this.requireRecord(providerSubscriptionRef).mandateState;
+  }
+
   authorizeMandateForTest(
     providerSubscriptionRef: string,
     periodStartIso: string,
@@ -277,6 +462,7 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
   ): void {
     const record = this.requireRecord(providerSubscriptionRef);
     record.status = 'ACTIVE';
+    record.mandateState = 'ACTIVE';
     record.currentPeriodStartIso = periodStartIso;
     record.currentPeriodEndIso = periodEndIso;
   }
@@ -284,11 +470,13 @@ export class FakeUpiAutoPayAdapter implements SubscriptionProviderPort {
   revokeMandateFromUpiAppForTest(providerSubscriptionRef: string): void {
     const record = this.requireRecord(providerSubscriptionRef);
     record.status = 'SUSPENDED_OR_REVOKED';
+    record.mandateState = 'REVOKED';
   }
 
   expireMandateForTest(providerSubscriptionRef: string): void {
     const record = this.requireRecord(providerSubscriptionRef);
     record.status = 'EXPIRED';
+    record.mandateState = 'EXPIRED';
   }
 
   /**

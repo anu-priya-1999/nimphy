@@ -276,8 +276,9 @@ describe('FakePayPalSubscriptionsAdapter', () => {
     const upi = new FakeUpiAutoPayAdapter();
     const paypal = new FakePayPalSubscriptionsAdapter();
 
+    expect(upi.capabilities.supportsCustomerMandatePause).toBe(true);
+    expect(paypal.capabilities.supportsCustomerMandatePause).toBe(false);
     for (const adapter of [upi, paypal]) {
-      expect(adapter.capabilities.supportsCustomerMandatePause).toBe(false);
       expect(adapter.capabilities.supportsSettlementLookup).toBe(false);
     }
   });

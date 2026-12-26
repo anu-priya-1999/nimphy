@@ -225,6 +225,7 @@ The prior unimplemented Phase 6 drafts (`STEP-026` Canonical capture `EP-023`, `
 - **Documentation & Learning Deliverables:** Update doc 05, doc 08 §12, `docs/DESIGN.md`, `prompts/step-029.md`, `learning/{implementation,interviews,notes}/step-029-provider-contracts.md`.
 
 ### STEP-030 Indian UPI AutoPay integration
+- **Status:** **Provider-Neutral Foundation & Cashfree Subscriptions SANDBOX Adapter Implemented (`2026-12-26`); Real Sandbox Smoke Tests Pending Sandbox Credentials & Production Gated on `OQ-018` (`STEP-026`).**
 - **Objective & Scope:** Implement server-side UPI AutoPay adapter (Cashfree or Razorpay per `STEP-026`) behind `SubscriptionProviderPort` for monthly/annual INR plans, mandate creation/authorization, pre-debit notification tracking, pause/resume/cancel, and raw-body HMAC webhook signature verification (`x-webhook-signature` or `X-Razorpay-Signature`).
 - **Explicit Non-Goals:** Static UPI QR or manual one-time UPI payments; PayPal Subscriptions logic.
 - **Dependencies:** `026`, `029`.

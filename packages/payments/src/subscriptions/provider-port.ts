@@ -12,11 +12,8 @@ import type { PaidBillingInterval, PaidPlanTier, SubscriptionStatus } from './ty
 /**
  * Capability flags advertised by a `SubscriptionProviderPort` implementation.
  *
- * Contract gap note (`STEP-029`): `SubscriptionProviderPort` currently exposes
- * `createSubscriptionSession`, `getSubscriptionStatus`, and `cancelSubscription` only.
- * Mandate pause/resume (`STEP-030`/`STEP-031`) and settlement lookup (`STEP-037`)
- * operations are deferred to later roadmap steps, so `supportsCustomerMandatePause`
- * and `supportsSettlementLookup` must remain `false` until those port methods exist.
+ * `supportsCustomerMandatePause` governs `pauseMandate` / `resumeMandate` (`STEP-030`).
+ * `supportsSettlementLookup` remains `false` until `STEP-037` adds settlement lookup.
  */
 export interface ProviderCapabilities {
   readonly supportedCurrencies: readonly PaymentCurrencyCode[];
@@ -70,6 +67,54 @@ export interface CancelSubscriptionResult {
   readonly providerStatus: SubscriptionStatus;
 }
 
+export type MandateState = 'PENDING_AUTHORIZATION' | 'ACTIVE' | 'PAUSED' | 'REVOKED' | 'EXPIRED';
+
+export interface MandatePauseRequest {
+  readonly providerSubscriptionRef: string;
+  readonly idempotencyKey: string;
+  readonly reason?: string;
+  readonly correlationId?: string;
+}
+
+export interface MandatePauseResult {
+  readonly providerKey: string;
+  readonly providerSubscriptionRef: string;
+  readonly mandateState: MandateState;
+  readonly providerStatus: SubscriptionStatus;
+}
+
+export interface MandateResumeRequest {
+  readonly providerSubscriptionRef: string;
+  readonly idempotencyKey: string;
+  readonly correlationId?: string;
+}
+
+export interface MandateResumeResult {
+  readonly providerKey: string;
+  readonly providerSubscriptionRef: string;
+  readonly mandateState: MandateState;
+  readonly providerStatus: SubscriptionStatus;
+}
+
+export interface RecurringDebitRequest {
+  readonly providerSubscriptionRef: string;
+  readonly billingCycleNumber: number;
+  readonly amountMinor: number;
+  readonly currency: PaymentCurrencyCode;
+  readonly idempotencyKey: string;
+  readonly preDebitNotifiedAtIso?: string;
+  readonly afaVerified?: boolean;
+  readonly correlationId?: string;
+}
+
+export interface RecurringDebitResult {
+  readonly providerKey: string;
+  readonly providerSubscriptionRef: string;
+  readonly providerPaymentRef: string;
+  readonly status: 'INITIATED' | 'PENDING' | 'SUCCESSFUL' | 'FAILED';
+  readonly failureCode: string | null;
+}
+
 export const NORMALIZED_PROVIDER_EVENT_KINDS = [
   'mandate.authorized',
   'mandate.revoked',
@@ -96,8 +141,9 @@ export interface NormalizedSubscriptionWebhookEvent {
   readonly providerKey: string;
   readonly providerEventId: string;
   readonly eventKind: NormalizedProviderEventKind;
-  readonly providerSubscriptionRef: string;
+  readonly providerSubscriptionRef: string | null;
   readonly providerPaymentRef: string | null;
+  readonly providerRefundRef?: string | null;
   readonly amountMinor: number | null;
   readonly currency: PaymentCurrencyCode | null;
   readonly occurredAtIso: string;
@@ -121,6 +167,12 @@ export interface SubscriptionProviderPort {
   getSubscriptionStatus(providerSubscriptionRef: string): Promise<ProviderSubscriptionStatusResult>;
 
   cancelSubscription(request: CancelSubscriptionRequest): Promise<CancelSubscriptionResult>;
+
+  pauseMandate?(request: MandatePauseRequest): Promise<MandatePauseResult>;
+
+  resumeMandate?(request: MandateResumeRequest): Promise<MandateResumeResult>;
+
+  initiateRecurringDebit?(request: RecurringDebitRequest): Promise<RecurringDebitResult>;
 }
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 128;
@@ -282,5 +334,95 @@ export function validateCancelSubscriptionRequest(
         { providerKey: port.providerKey, correlationId: request.correlationId },
       );
     }
+  }
+}
+
+export function validateMandatePauseRequest(
+  request: MandatePauseRequest,
+  port?: Pick<SubscriptionProviderPort, 'providerKey' | 'capabilities'>,
+): void {
+  const providerKey = port?.providerKey;
+
+  validateProviderSubscriptionRef(request.providerSubscriptionRef, providerKey);
+  assertNonEmptyBoundedString(
+    request.idempotencyKey,
+    'idempotencyKey',
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    providerKey,
+  );
+  if (request.reason !== undefined) {
+    assertNonEmptyBoundedString(request.reason, 'reason', MAX_PROVIDER_REF_LENGTH, providerKey);
+  }
+  assertValidOptionalCorrelationId(request.correlationId, providerKey);
+
+  if (port && !port.capabilities.supportsCustomerMandatePause) {
+    throw new PaymentUnsupportedCapabilityError(
+      `Provider "${port.providerKey}" does not support mandate pause`,
+      { providerKey: port.providerKey, correlationId: request.correlationId },
+    );
+  }
+}
+
+export function validateMandateResumeRequest(
+  request: MandateResumeRequest,
+  port?: Pick<SubscriptionProviderPort, 'providerKey' | 'capabilities'>,
+): void {
+  const providerKey = port?.providerKey;
+
+  validateProviderSubscriptionRef(request.providerSubscriptionRef, providerKey);
+  assertNonEmptyBoundedString(
+    request.idempotencyKey,
+    'idempotencyKey',
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    providerKey,
+  );
+  assertValidOptionalCorrelationId(request.correlationId, providerKey);
+
+  if (port && !port.capabilities.supportsCustomerMandatePause) {
+    throw new PaymentUnsupportedCapabilityError(
+      `Provider "${port.providerKey}" does not support mandate resume`,
+      { providerKey: port.providerKey, correlationId: request.correlationId },
+    );
+  }
+}
+
+export function validateRecurringDebitRequest(
+  request: RecurringDebitRequest,
+  port?: Pick<SubscriptionProviderPort, 'providerKey' | 'capabilities'>,
+): void {
+  const providerKey = port?.providerKey;
+
+  validateProviderSubscriptionRef(request.providerSubscriptionRef, providerKey);
+  if (!Number.isSafeInteger(request.billingCycleNumber) || request.billingCycleNumber < 1) {
+    throw new PaymentConfigError(
+      'Invalid billingCycleNumber: must be a positive safe integer >= 1',
+      { providerKey, correlationId: request.correlationId },
+    );
+  }
+  if (!Number.isSafeInteger(request.amountMinor) || request.amountMinor <= 0) {
+    throw new PaymentConfigError(
+      'Invalid amountMinor: must be a positive safe integer in minor units',
+      { providerKey, correlationId: request.correlationId },
+    );
+  }
+  if (!isSupportedPaymentCurrency(request.currency)) {
+    throw new PaymentUnsupportedCapabilityError(
+      `Unsupported payment currency "${String(request.currency)}"`,
+      { providerKey, correlationId: request.correlationId },
+    );
+  }
+  assertNonEmptyBoundedString(
+    request.idempotencyKey,
+    'idempotencyKey',
+    MAX_IDEMPOTENCY_KEY_LENGTH,
+    providerKey,
+  );
+  assertValidOptionalCorrelationId(request.correlationId, providerKey);
+
+  if (port && !port.capabilities.supportedCurrencies.includes(request.currency)) {
+    throw new PaymentUnsupportedCapabilityError(
+      `Provider "${port.providerKey}" does not support currency "${request.currency}"`,
+      { providerKey: port.providerKey, correlationId: request.correlationId },
+    );
   }
 }

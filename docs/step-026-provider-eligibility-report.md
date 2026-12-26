@@ -66,13 +66,16 @@ One-time purchases, per-dossier payments, and pay-per-export products are explic
 - **Refunds & Webhooks:** Full/partial refunds via Refund API tracked asynchronously via `SUBSCRIPTION_REFUND_STATUS`. Key webhooks: `SUBSCRIPTION_STATUS_CHANGED`, `SUBSCRIPTION_AUTH_STATUS`, `SUBSCRIPTION_PAYMENT_NOTIFICATION_INITIATED`, `SUBSCRIPTION_PAYMENT_SUCCESS`, `SUBSCRIPTION_PAYMENT_FAILED`, `SUBSCRIPTION_PAYMENT_CANCELLED`. Verified via `x-webhook-signature` on raw request body.
 - **Sandbox:** Test environment available post-signup; Subscriptions feature must be enabled.
 
-### 2.3 Reconciling Cashfree Annual UPI AutoPay Discrepancy
+### 2.3 Reconciling Cashfree Annual UPI AutoPay & Provider-Specific AFA Enablement
 
-- **Observed Discrepancy:**
-  1. Cashfree's **UPI AutoPay Rules page** (`https://www.cashfree.com/docs/payments/subscription/upi-autopay`) documents `YEAR` with interval `1` (alongside generic `POST /pg/plans` `plan_interval_type` values `DAY`, `WEEK`, `MONTH`, `YEAR`).
-  2. Cashfree's **Subscription FAQ** (`https://www.cashfree.com/docs/payments/subscription/faq`) lists supported UPI AutoPay frequencies as **`daily`, `weekly`, `monthly`, and `ad-hoc`**, **omitting `yearly`**.
-- **Assessment:** Generic periodic plan support (`plan_interval_type: "YEAR"` or table row references) **must not be interpreted as proof** that yearly UPI AutoPay mandates can be registered and processed in production for Nimphy's merchant account.
-- **Status:** **`UNKNOWN_NEEDS_CONFIRMATION`**. Must obtain explicit written confirmation from Cashfree whether `YEAR` interval `1` UPI AutoPay mandates are supported in production for SaaS merchants, or whether annual billing on Cashfree requires `ON_DEMAND` mandates or a non-UPI instrument.
+- **Yearly Frequency Documentation:**
+  1. Cashfree's **UPI AutoPay Rules page** (`https://www.cashfree.com/docs/payments/subscription/upi-autopay`) and **Create Plan API** (`plan_interval_type: "YEAR"`, `plan_intervals: 1`) document yearly frequency support for periodic UPI AutoPay mandates.
+  2. However, Cashfree's **Subscription FAQ** (`https://www.cashfree.com/docs/payments/subscription/faq`) lists supported UPI AutoPay frequencies as **`daily`, `weekly`, `monthly`, and `ad-hoc`**, **omitting `yearly`**.
+- **Provider-Specific AFA Enablement Requirements (Verified `2026-12-25`):**
+  - Cashfree's public UPI AutoPay documentation specifies that recurring collections up to **₹15,000** operate without per-cycle AFA after initial mandate authorization, whereas mandates/transactions **exceeding ₹15,000** (such as annual plans) require **explicit AFA enablement**, which is **disabled by default** on merchant accounts and must be requested via Cashfree Support / account manager.
+  - Per RBI's 2026 E-mandate Framework, Nimphy (ordinary SaaS) does **not** qualify for the ₹1,00,000 no-AFA exemption.
+- **Assessment & Gate Status:** Public documentation of `YEAR` / `plan_interval_type = YEAR` and AFA enablement procedures **does not establish production merchant approval** for Nimphy's account.
+- **Status:** **`UNKNOWN_NEEDS_CONFIRMATION`**. Must obtain explicit written confirmation from Cashfree regarding both annual (`YEAR` interval `1`) UPI AutoPay production support for SaaS and account-level AFA enablement above ₹15,000.
 
 ### 2.4 Cashfree International Recurring-Card & Multi-Currency Evaluation
 
