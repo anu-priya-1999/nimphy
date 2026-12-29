@@ -1,6 +1,6 @@
 # STEP-031 Implementation Record — International Subscription Provider Disposition & ADR-029 Decision
 
-**Date:** `2026-12-29`  
+**Date:** `2026-12-29`
 **Status:** Owner Strategic Direction Accepted (`ADR-029` Accepted `2026-12-29`) — **Not Implementation-Complete; Blocked Pending Written Provider Confirmations & External Gate Closure (No Adapter Code Implemented)**
 
 ## Summary of Changes

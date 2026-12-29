@@ -1,8 +1,8 @@
 # STEP-031 — International Subscription Provider Disposition & ADR-029 Decision
 
-**Document Status:** Owner Strategic Direction Accepted (`ADR-029` Accepted `2026-12-29`) — **Not Implementation-Complete; Blocked Pending Written Provider Confirmations & External Gate Closure**  
-**Roadmap Step:** `STEP-031` ([17-implementation-roadmap.md](architecture/17-implementation-roadmap.md))  
-**Related ADRs & Open Questions:** `ADR-027` (`Proposed`), `ADR-028` (`Accepted`), `ADR-029` (`Accepted` — strategic direction & evaluation sequence only), `OQ-009` (`OPEN`), `OQ-018` (`OPEN`)  
+**Document Status:** Owner Strategic Direction Accepted (`ADR-029` Accepted `2026-12-29`) — **Not Implementation-Complete; Blocked Pending Written Provider Confirmations & External Gate Closure**
+**Roadmap Step:** `STEP-031` ([17-implementation-roadmap.md](architecture/17-implementation-roadmap.md))
+**Related ADRs & Open Questions:** `ADR-027` (`Proposed`), `ADR-028` (`Accepted`), `ADR-029` (`Accepted` — strategic direction & evaluation sequence only), `OQ-009` (`OPEN`), `OQ-018` (`OPEN`)
 **Research & Decision Date:** `2026-12-29`
 
 > **Governance Notice:** On `2026-12-29`, the owner accepted `ADR-029` for the strategic direction (**Direct PSP first, Paddle Merchant of Record fallback**) and evaluation sequence, replacing the original PayPal-first `STEP-031` implementation path. However, **published API documentation does not establish merchant-specific production approval**, **no international provider has yet received merchant-specific approval**, and **no provider adapter implementation is authorized solely by `ADR-029`**. `STEP-031` is **not** implementation-complete, no international provider adapter has been implemented, and all existing uncommitted `STEP-032`/`STEP-033` work remains preserved.
