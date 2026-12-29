@@ -343,7 +343,7 @@ export class CashfreeUpiAutoPaySandboxAdapter implements SubscriptionProviderPor
       plan_max_cycles: schedule.maxCycles,
       plan_intervals: schedule.intervals,
       plan_interval_type: schedule.intervalType,
-      plan_note: `Nimphy ${request.planTier} (${request.billingInterval}) dynamic INR quote`,
+      plan_note: `Nimphy ${request.planTier} ${request.billingInterval} dynamic INR quote`,
     };
 
     const { status, data } = await this.requestCashfreeJson(

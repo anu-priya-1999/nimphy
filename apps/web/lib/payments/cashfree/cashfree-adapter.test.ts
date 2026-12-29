@@ -354,7 +354,10 @@ describe('CashfreeUpiAutoPaySandboxAdapter', () => {
       plan_max_amount: 1700,
       plan_intervals: 1,
       plan_interval_type: 'MONTH',
+      plan_note: 'Nimphy creator monthly dynamic INR quote',
     });
+    expect((planCall.body as { plan_note: string }).plan_note).toMatch(/^[A-Za-z0-9 ]+$/);
+    expect((planCall.body as { plan_note: string }).plan_note).not.toMatch(/[()]/);
 
     expect(subCall.url).toBe('https://sandbox.cashfree.com/pg/subscriptions');
     expect(subCall.body).toMatchObject({
@@ -454,6 +457,95 @@ describe('CashfreeUpiAutoPaySandboxAdapter', () => {
       plan_intervals: 1,
       plan_recurring_amount: 15000.01,
     });
+  });
+
+  it('generates safe alphanumeric plan_note values without punctuation across all tiers and intervals while preserving idempotency', async () => {
+    const SAFE_PLAN_NOTE_REGEX = /^[A-Za-z0-9 ]+$/;
+    const capturedPlanCalls: Array<{
+      planNote: string;
+      planId: string;
+      idempotencyHeader?: string;
+    }> = [];
+
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      if (url.endsWith('/plans')) {
+        capturedPlanCalls.push({
+          planNote: String(body.plan_note),
+          planId: String(body.plan_id),
+          idempotencyHeader: headers['x-idempotency-key'],
+        });
+        return jsonResponse({ plan_id: body.plan_id, plan_status: 'ACTIVE' }, 200);
+      }
+      return jsonResponse({
+        subscription_id: body.subscription_id,
+        subscription_session_id: 'subs_session_note_check',
+        subscription_status: 'INITIALIZED',
+      });
+    };
+
+    const adapter = new CashfreeUpiAutoPaySandboxAdapter({
+      config: makeSandboxConfig({ allowAnnualUpi: true }),
+      fetchImpl,
+    });
+
+    const cases: Array<{
+      planTier: 'creator' | 'publisher';
+      billingInterval: 'monthly' | 'annual';
+      expectedNote: string;
+    }> = [
+      {
+        planTier: 'creator',
+        billingInterval: 'monthly',
+        expectedNote: 'Nimphy creator monthly dynamic INR quote',
+      },
+      {
+        planTier: 'creator',
+        billingInterval: 'annual',
+        expectedNote: 'Nimphy creator annual dynamic INR quote',
+      },
+      {
+        planTier: 'publisher',
+        billingInterval: 'monthly',
+        expectedNote: 'Nimphy publisher monthly dynamic INR quote',
+      },
+      {
+        planTier: 'publisher',
+        billingInterval: 'annual',
+        expectedNote: 'Nimphy publisher annual dynamic INR quote',
+      },
+    ];
+
+    for (const testCase of cases) {
+      await adapter.createSubscriptionSession(
+        makeSessionRequest({
+          planTier: testCase.planTier,
+          billingInterval: testCase.billingInterval,
+          amountMinor: 19900,
+          idempotencyKey: `idem-note-${testCase.planTier}-${testCase.billingInterval}`,
+        }),
+      );
+    }
+
+    expect(capturedPlanCalls).toHaveLength(4);
+    for (let i = 0; i < cases.length; i += 1) {
+      const testCase = cases[i]!;
+      const call = capturedPlanCalls[i]!;
+      expect(call.planNote).toBe(testCase.expectedNote);
+      expect(call.planNote).toMatch(SAFE_PLAN_NOTE_REGEX);
+      expect(call.planNote).not.toMatch(/[()]/);
+      expect(call.planNote).toContain(testCase.planTier);
+      expect(call.planNote).toContain(testCase.billingInterval);
+      expect(call.idempotencyHeader).toBe(
+        deriveCashfreeIdempotencyKey(
+          'create_plan',
+          call.planId,
+          `idem-note-${testCase.planTier}-${testCase.billingInterval}`,
+        ),
+      );
+    }
   });
 
   it('reconciles existing subscription on POST timeout/5xx instead of creating duplicates', async () => {
