@@ -36,6 +36,7 @@ Status vocabulary: **Accepted** (owner approved), **Proposed** (recommended, awa
 | 026 | Least-privilege Rule Pack publishing via dedicated function-owner role | Accepted |
 | 027 | Subscription-only commercial model, multi-provider recurring billing, and STEP-025 transition | Proposed |
 | 028 | Subscription-only commercial model (Free, Creator, Publisher) and prohibition of one-time purchases | Accepted |
+| 029 | International recurring-payment provider disposition and conditional replacement of PayPal Subscriptions | Accepted |
 
 Template for each: Context · Problem · Alternatives · Decision · Rationale · Consequences · Status · Revisit when.
 
@@ -377,3 +378,70 @@ Status: OPEN — production provider selection explicitly deferred (owner direct
 - **Security and operational implications:** Shared entitlement and usage-metering checks enforce plan access server-side (`INV-13`, `P-05`, `P-06`); pillars never embed provider-specific billing logic.
 - **Status:** Accepted — owner approved 2026-12-21.
 - **Revisit when:** Owner explicitly authorizes a change to the three-plan subscription-only commercial model.
+
+---
+
+## ADR-029 International recurring-payment provider disposition and conditional replacement of PayPal Subscriptions — Accepted
+
+- **Context:**
+  - `ADR-027` (`Proposed`) and `STEP-031` originally assumed **PayPal Subscriptions** (`/v1/catalogs/products`, `/v1/billing/plans`, `/v1/billing/subscriptions`) for international non-INR recurring billing, gated on `STEP-026` / `OQ-018` external approval.
+  - Revalidation on `2026-12-29` against PayPal's documentation (`https://developer.paypal.com/platforms/subscriptions/integrate/` vs. direct merchant `https://developer.paypal.com/docs/subscriptions/integrate/`) and Indian merchant underwriting practices confirms:
+    1. `platforms/subscriptions/integrate/` documents a **partner/multiparty** flow restricted to **select partners only** requiring a **Build Notation (BN) code** and `PayPal-Auth-Assertion` headers. While direct first-party merchant Subscriptions (`/v1/billing/subscriptions`) do not technically require a BN code, PayPal India Business (Individual / Sole Proprietor) accounts face strict underwriting, FEMA/RBI Purpose Code requirements, and high rejection/restriction rates for recurring/Reference Transaction capabilities without established volume.
+    2. **INR is unsupported** in PayPal Subscriptions, and PayPal India cannot process domestic Indian payments.
+    3. **Sandbox access** via the PayPal Developer Portal is separately obtainable from live production approval and does **not** prove production Subscriptions eligibility.
+  - Meanwhile, Nimphy has already implemented `SubscriptionProviderPort` (`packages/payments/src/subscriptions/provider-port.ts`), `009_subscription_persistence_expansion.sql` (`recurring_payments`, `settlement_records`, `webhook_events`), and `CashfreeUpiAutoPaySandboxAdapter` (`apps/web/lib/payments/cashfree/`) for domestic India UPI AutoPay (`STEP-030` / `STEP-033`).
+  - Market evaluation of international alternatives on `2026-12-29` also established that **Lemon Squeezy** closed new merchant sign-ups on `2026-11-16` and is shutting down on `2027-03-31` (with Stripe Managed Payments excluding India), disqualifying Lemon Squeezy.
+  - On `2026-12-29`, the owner issued an explicit strategic decision: **Direct PSP first, Paddle Merchant of Record fallback**, with a defined five-tier evaluation priority.
+- **Problem:**
+  - Replace the PayPal-first assumption in `STEP-031` with an explicit, owner-ratified strategic direction and evaluation sequence without committing to an unapproved provider or authorizing premature adapter code, while keeping all commercial, underwriting, and tax uncertainties explicit.
+- **Options considered:**
+  - **Option A (PayPal Subscriptions):** Familiar global wallet brand and digital FIRA issuance, but high underwriting uncertainty for an India-based Individual/Sole Proprietor SaaS, no INR, and blocked until written PayPal India production approval is obtained.
+  - **Option B (Cashfree International Card Subscriptions):** Reuses Nimphy's existing Cashfree adapter family (`apps/web/lib/payments/cashfree/`) and settles in INR with e-FIRS (~2.95%–2.99% + 18% GST + FX), but requires written confirmation distinguishing Subscriptions Card SI from IPG/Pay Native (140+ currencies), multi-currency billing support in `/pg/plans`, and Amex/3DS recurring restrictions.
+  - **Option C (Razorpay International Card Subscriptions):** Explicitly documents recurring international cards (Visa/Mastercard/Amex, 100+ currencies, INR settlement, ~3% + 18% GST + FX) and fits `SubscriptionProviderPort` cleanly, but requires separate Razorpay onboarding/KYC/live website review and explicit International + recurring card activation. Also leaves Nimphy as Seller of Record for foreign VAT/GST.
+  - **Option D (Paddle Billing — MoR):** Accepts Indian Individual/Sole Proprietor SaaS without foreign incorporation, acts as Seller of Record (handling global VAT/GST/sales tax and chargebacks), and provides sandbox + `Paddle-Signature` webhooks. However, fees are higher (`5% + $0.50` + FX), payouts are monthly ($100 minimum) in USD/EUR/GBP via SWIFT/Payoneer rather than direct INR bank settlement, and MoR tax-exclusive/inclusive pricing + net payouts require `settlement_records` and `PlanCatalog` alignment.
+- **Decision (Owner-Approved Strategic Direction & Evaluation Sequence — `2026-12-29`):**
+  1. **Adopt "Direct PSP first, Paddle Merchant of Record fallback"** as Nimphy's international recurring-payment strategy, replacing the original PayPal-first `STEP-031` implementation path.
+  2. **Follow the owner-ratified provider evaluation priority:**
+     1. **Cashfree International** — first evaluation priority (not a confirmed final selection).
+     2. **Razorpay International** — investigate in parallel.
+     3. **Paddle Billing (MoR)** — designated fallback if direct PSPs decline or are commercially unsuitable.
+     4. **PayPal Subscriptions** — optional future provider only if written production approval is obtained.
+     5. **Lemon Squeezy** — permanently disqualified (`2026-11-16` sign-up closure, `2027-03-31` shutdown, Stripe Managed Payments excludes India).
+  3. **Explicit Governance & Non-Authorization Constraints:**
+     - **No international provider has yet received merchant-specific approval.**
+     - **Cashfree is the first evaluation priority, not a confirmed final selection.**
+     - **Razorpay evaluation proceeds in parallel** with Cashfree.
+     - **Paddle is the designated MoR fallback**, not the primary path unless direct PSPs decline or are commercially unsuitable.
+     - **PayPal remains an optional future possibility** subject to explicit written production approval from PayPal India.
+     - **No provider adapter implementation is authorized solely by this strategic decision.** `STEP-031` must not be marked implementation-complete until written provider confirmation and commercial/compliance gate closure are recorded under `OQ-018`.
+  4. **Preserve `SubscriptionProviderPort` boundary:** Whichever provider is approved in `OQ-018` will be implemented as a pure adapter behind `SubscriptionProviderPort` (`packages/payments/src/subscriptions/provider-port.ts`) without leaking provider SDK types into `@nimphy/domain` or product pillars.
+- **Rationale:**
+  - Aligns commercial strategy with lower-MDR, INR-settling Direct PSP rails first (starting with Cashfree to leverage `STEP-030` / `STEP-033` infrastructure while co-evaluating Razorpay in parallel), while preserving a concrete MoR fallback (Paddle Billing) if direct PSP underwriting or foreign tax compliance proves unsuitable.
+  - Separates published API capability from merchant-specific production approval (`P-07` honest uncertainty) and prevents building unapproved adapter code.
+  - Preserves `P-10` (reversibility) by keeping `SubscriptionProviderPort` and `009_subscription_persistence_expansion.sql` provider-agnostic.
+- **Consequences:**
+  - **Architectural implications:**
+    - *If Cashfree or Razorpay International Card Subscriptions is confirmed and selected:* Fits existing `SubscriptionProviderPort`, `recurring_payments`, `settlement_records` (INR settlement + FX snapshot), and `webhook_events` (`provider_key` scoped) with minimal schema changes; requires handling 3DS/soft-decline retry states on international cards.
+    - *If Paddle Billing (MoR) fallback is triggered:* Requires modeling MoR tax-exclusive vs. tax-inclusive customer totals, `adjustment.*` webhooks for refunds/chargebacks, and USD/EUR/GBP payout reconciliation in `settlement_records` (distinct from per-transaction INR settlement).
+  - **Commercial, compliance & underwriting uncertainties (kept explicit and unresolved):**
+    - No merchant-specific production approval exists yet for Cashfree International, Razorpay International, Paddle Billing, or PayPal Subscriptions.
+    - Distinction between Cashfree Subscriptions Card SI (`/pg/plans` + `/pg/subscriptions`) and Cashfree IPG/Pay Native (`140+` currencies) remains unverified in writing.
+    - Supported billing currencies, INR settlement mechanics, contracted MDR, and FX conversion spreads remain unconfirmed in writing for both Cashfree and Razorpay.
+    - Individual / Sole Proprietor SaaS underwriting eligibility remains unconfirmed in writing for Cashfree International, Razorpay International, and Paddle.
+    - Foreign VAT/GST/sales-tax nexus obligations (if Direct PSP is used), Indian GST export LUT, FIRC/e-FIRS workflow, and RBI Purpose Code assignment remain open (`OQ-009`, `OQ-018`).
+    - Paddle payout availability, thresholds, billing currencies, fees, FX, and Seller-of-Record tax responsibilities remain to be confirmed in writing if fallback is evaluated.
+  - **Remaining gates required before `STEP-031` adapter implementation (`OQ-018`):**
+    1. Written Cashfree International confirmation (Card SI via Subscriptions API, billing currencies, INR settlement, Individual/Sole Prop SaaS approval, fees/FX, production activation).
+    2. Written Razorpay International confirmation (recurring-card subscriptions, billing currencies, Individual/Sole Prop SaaS approval, recurring-card activation, settlement/fees/FX).
+    3. Cashfree/Razorpay supported billing currencies confirmed.
+    4. Subscription Card SI versus ordinary international gateway (IPG) distinctions confirmed.
+    5. Indian merchant eligibility (Individual / Sole Proprietor SaaS) confirmed.
+    6. Settlement and FX terms confirmed.
+    7. Pricing and fees confirmed.
+    8. GST, LUT, and foreign tax treatment confirmed (`OQ-009`).
+    9. Paddle eligibility and payout confirmation obtained (for MoR fallback readiness).
+- **Security and operational implications:**
+  - Sandbox credentials must never be treated as proof of production approval.
+  - All international webhook endpoints (`/api/v1/webhooks/*`) must enforce raw-body cryptographic signature verification (`x-webhook-signature`, `X-Razorpay-Signature`, `Paddle-Signature`, or PayPal `/v1/notifications/verify-webhook-signature`) and persist-then-process idempotency (`ADR-019` / `009_subscription_persistence_expansion.sql`).
+- **Status:** **Accepted** — owner approved `2026-12-29` for the **strategic direction ("Direct PSP first, Paddle Merchant of Record fallback") and evaluation sequence** only. No provider has merchant-specific production approval yet, and **no provider adapter implementation is authorized** until written confirmations and `OQ-018` gates are resolved.
+- **Revisit when:** Written production approval is obtained for Cashfree International or Razorpay International, direct PSPs decline/prove unsuitable and Paddle MoR fallback is triggered, or PayPal India issues written production Subscriptions approval.
