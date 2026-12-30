@@ -425,8 +425,8 @@ export function validateDocumentationStatusVocabulary(archDir) {
     }
   }
 
-  // Verify that all 22 ADRs (ADR-001 through ADR-022) are accounted for
-  for (let num = 1; num <= 22; num++) {
+  // Verify that all 29 ADRs (ADR-001 through ADR-029) are accounted for
+  for (let num = 1; num <= 29; num++) {
     const adrId = `ADR-${String(num).padStart(3, '0')}`;
     if (!adrStatuses[adrId]) {
       errors.push(
