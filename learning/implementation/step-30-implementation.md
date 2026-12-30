@@ -24,7 +24,7 @@
 
 1. **Implemented Adapter:** Complete in `apps/web/lib/payments/cashfree/`.
 2. **Mocked Contract Tests:** Comprehensive unit/contract tests in `apps/web/lib/payments/cashfree/cashfree-adapter.test.ts` using injectable `fetchImpl`.
-3. **Actual Sandbox-Tested Operations:** Pending `CASHFREE_APP_ID` / `CASHFREE_SECRET_KEY` sandbox credentials in `.env.local`.
+3. **Actual Sandbox-Tested Operations:** Completed `2026-12-28`–`2026-12-29` (superseding the `2026-12-26` pre-credential note; see §7 below and `learning/notes/step-30-notes.md`), with residual validation outstanding in the `STEP-030 Carry-Forward Checklist`.
 4. **Production Eligibility & Activation:** Blocked on `OQ-018` / `STEP-026` (owner KYC, written confirmation of annual UPI AutoPay & retry policy, and account-level AFA enablement above ₹15,000).
 
 ## 4. Focused Audit & Defect Fixes (Post-Baseline)
@@ -65,4 +65,43 @@
   - `pnpm arch:check`: **passed** (23 architecture docs, 141 links, 28 ADRs, 378 source files, 1,431 import/export declarations).
   - ESLint on modified files (`provider-port.ts`, `webhook.ts`, `cashfree-adapter.test.ts`): **passed** (0 errors, 0 warnings).
   - `pnpm build`: **passed** (`next build` Next.js 16.4.5 Turbopack).
-- **Remaining Sandbox Prerequisites:** No live Cashfree sandbox API or webhook delivery was executed in this step; sandbox verification still requires `CASHFREE_ENV=sandbox`, `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, and `CASHFREE_API_VERSION="2025-01-01"` in `.env.local` plus configuring the Cashfree Sandbox Dashboard Subscriptions Webhook endpoint to `2025-01-01`.
+- **Remaining Sandbox Prerequisites (Historical Pre-Sandbox Baseline `2026-12-26` — Superseded by §7 on `2026-12-28`–`2026-12-29`):** No live Cashfree sandbox API or webhook delivery was executed in the initial baseline commit; sandbox API verification was subsequently completed on `2026-12-28`–`2026-12-29` as recorded in §7 below.
+
+## 7. Sandbox API Verification Update (2026-12-28 – 2026-12-29) & STEP-030 Carry-Forward Checklist
+
+**Status: Sandbox implementation and API verification completed; residual validation outstanding.** _(Does not block `STEP-031` research and evaluation.)_
+
+### Sandbox Evidence Recorded
+
+- **Plan & Subscription Creation (`2026-12-28`):** Fixed `plan_note` alphanumeric validation in `apps/web/lib/payments/cashfree/adapter.ts`; `POST /pg/plans` (`nimphy_creator_monthly_inr_19900`, `PERIODIC`, `INR`) and `POST /pg/subscriptions` succeeded in Cashfree Sandbox.
+- **UPI Collect Sandbox Run (`2026-12-28`, Historical Evidence Only):** `nimphy_sub_cb82ebc56a8354b1853ded1c` (`cf_subscription_id: 1490999256851981824`) was authorized via the sandbox simulator (`testsuccess@gocash`). This is historical evidence only, not a recommendation to use Collect in production.
+- **Desktop Hosted Checkout QR Simulation (`2026-12-29`):** Separate subscription `nimphy_sub_df2653b37950535e810b5f2f` (`cf_subscription_id: 1491359792706260480`) rendered the desktop Hosted Checkout QR (`AUTH` payment `11448105_127_1798535769348`, `channel: qrcode`, `PENDING`) and was authorized via Cashfree's Sandbox Simulate API (`POST /pg/simulate`, `entity: SUBS_PAYMENTS`). Subsequent server-side `GET /pg/subscriptions/nimphy_sub_df2653b37950535e810b5f2f` confirmed `subscription_status: ACTIVE`, `authorization_status: ACTIVE`, and `payment_method.upi.channel: qrcode`.
+- **Important Qualifications:**
+  - The desktop QR was rendered, but it was **not physically scanned using a real bank/UPI app**; the QR-channel authorization was simulated and must never be described as a real-device scan.
+  - `authorization_amount_refund: true` was echoed by the provider on both sandbox `AUTH` payments, but that does **not** prove an actual refund completed; REST polling (`GET /pg/subscriptions/{id}/payments/{payment_id}`, `.../refunds`, `/pg/orders/{cf_order_id}/refunds`) does not confirm refund completion, which remains unverified.
+
+### STEP-030 Carry-Forward Checklist
+
+**A. Real-device UPI authorization**
+
+- [ ] Arrange a controlled test after provider approval and activation.
+- [ ] Test desktop Hosted Checkout QR with a real supported UPI application.
+- [ ] Verify authorization using Cashfree's server-side subscription API.
+- [ ] Test mobile UPI Intent separately where practical.
+- Record the test date and non-sensitive provider evidence.
+
+**B. ₹1 authorization refund**
+
+- [ ] Inspect the Cashfree Merchant Dashboard or receive the corresponding verified `SUBSCRIPTION_REFUND_STATUS` webhook.
+- [ ] Record actual refund ID, amount, currency, status, and verification evidence.
+- [ ] Confirm actual refund completion.
+- Keep this open until independently verified.
+
+**C. Production eligibility and activation**
+
+- [ ] Complete owner KYC/onboarding under `OQ-018` / `STEP-026`.
+- [ ] Publish required production website policy pages and merchant details.
+- [ ] Obtain written Cashfree confirmation of production Subscriptions API eligibility.
+- [ ] Confirm mandate registration, annual UPI AutoPay eligibility, retries, and account-specific authorization requirements.
+- [ ] Obtain explicit owner approval before production activation.
+- [ ] Conduct controlled production smoke verification only after all gates are satisfied.

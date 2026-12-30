@@ -20,4 +20,36 @@
   - **Server-Side Verification (`GET /pg/subscriptions/nimphy_sub_df2653b37950535e810b5f2f`):** HTTP 200, `subscription_status: ACTIVE`, `authorization_status: ACTIVE`, `payment_group: upi`, `payment_method.upi.channel: qrcode` (`upi_id: test@upi`), `authorization_reference: urZNMRBTHmnQlznZNWQeH3f8WPqWC1@upi`, `next_schedule_date: 2027-01-29T14:48:46+05:30`.
 - **Authorization Refund Verification (`authorization_amount_refund: true`):**
   - Both `nimphy_sub_cb82ebc56a8354b1853ded1c` and `nimphy_sub_df2653b37950535e810b5f2f` echo `authorization_amount_refund: true` on their `AUTH` payment (`payment_amount: 1`, `payment_status: SUCCESS`).
-  - However, Cashfree's `GET /pg/subscriptions/{id}/payments` and `GET /pg/subscriptions/{id}/payments/{payment_id}` do **not** return a `refund_id` or refund completion status; `GET /pg/subscriptions/{id}/refunds` returns HTTP `404` (`endpoint or method is not valid`), and `GET /pg/orders/{cf_order_id}/refunds` returns HTTP `404` (`order_not_found`). Cashfree's `GET /pg/subscriptions/{id}/refunds/{refund_id}` requires a `refund_id` obtained from the `SUBSCRIPTION_REFUND_STATUS` webhook or the Cashfree Merchant Dashboard. Therefore, **completed refund status is unverified via REST polling alone** and requires webhook delivery (`STEP-032`) or dashboard inspection.
+  - However, Cashfree's `GET /pg/subscriptions/{id}/payments` and `GET /pg/subscriptions/{id}/payments/{payment_id}` do **not** return a `refund_id` or refund completion status; `GET /pg/subscriptions/{id}/refunds` returns HTTP `404` (`endpoint or method is not valid`), and `GET /pg/orders/{cf_order_id}/refunds` returns HTTP `404` (`order_not_found`). Cashfree's `GET /pg/subscriptions/{id}/refunds/{refund_id}` requires a `refund_id` obtained from the `SUBSCRIPTION_REFUND_STATUS` webhook or the Cashfree Merchant Dashboard. Therefore, **completed refund status is unverified via REST polling alone** and requires webhook delivery (`STEP-033`) or dashboard inspection.
+- **Important Qualifications:**
+  - The desktop QR was rendered, but it was **not physically scanned using a real bank/UPI app**; the QR-channel authorization was simulated (`POST /pg/simulate`) and must never be described as a real-device scan.
+  - The UPI Collect sandbox test (`nimphy_sub_cb82ebc56a8354b1853ded1c`) is historical evidence only, not a recommendation to use Collect in production.
+  - `authorization_amount_refund: true` echoed by the provider does **not** prove an actual refund completed; actual refund completion remains unverified.
+
+## STEP-030 Carry-Forward Checklist
+
+_(Residual validation tasks below do not block `STEP-031` research and evaluation.)_
+
+**A. Real-device UPI authorization**
+
+- [ ] Arrange a controlled test after provider approval and activation.
+- [ ] Test desktop Hosted Checkout QR with a real supported UPI application.
+- [ ] Verify authorization using Cashfree's server-side subscription API.
+- [ ] Test mobile UPI Intent separately where practical.
+- Record the test date and non-sensitive provider evidence.
+
+**B. ₹1 authorization refund**
+
+- [ ] Inspect the Cashfree Merchant Dashboard or receive the corresponding verified `SUBSCRIPTION_REFUND_STATUS` webhook.
+- [ ] Record actual refund ID, amount, currency, status, and verification evidence.
+- [ ] Confirm actual refund completion.
+- Keep this open until independently verified.
+
+**C. Production eligibility and activation**
+
+- [ ] Complete owner KYC/onboarding under `OQ-018` / `STEP-026`.
+- [ ] Publish required production website policy pages and merchant details.
+- [ ] Obtain written Cashfree confirmation of production Subscriptions API eligibility.
+- [ ] Confirm mandate registration, annual UPI AutoPay eligibility, retries, and account-specific authorization requirements.
+- [ ] Obtain explicit owner approval before production activation.
+- [ ] Conduct controlled production smoke verification only after all gates are satisfied.
