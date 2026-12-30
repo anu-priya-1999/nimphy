@@ -4,6 +4,7 @@
 **Status:** Owner Strategic Direction Accepted (`ADR-029` Accepted `2026-12-29`) — **Not Implementation-Complete; Blocked Pending Written Provider Confirmations & External Gate Closure (No Adapter Code Implemented)**
 
 ## Summary of Changes
+
 1. **PayPal Subscriptions Eligibility Revalidation:**
    - Verified `platforms/subscriptions/integrate/` applies to multiparty/partner integrations requiring select-partner status, a Build Notation (BN) code, and `PayPal-Auth-Assertion`, whereas direct first-party merchant Subscriptions (`/v1/catalogs/products`, `/v1/billing/plans`, `/v1/billing/subscriptions`) do not require a BN code.
    - Confirmed INR is unsupported in PayPal Subscriptions, PayPal India prohibits domestic Indian payments, and sandbox access does not prove production approval for an India Individual/Sole Proprietor SaaS merchant.

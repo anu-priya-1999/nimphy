@@ -1,9 +1,11 @@
 # STEP-031 Prompt — International Subscription Provider Disposition & ADR-029 Owner Decision
 
 ## Objective
+
 Resolve the `STEP-031` PayPal Subscriptions eligibility gate (`STEP-026` / `OQ-018`) and apply the owner's `2026-12-29` strategic decision (**Direct PSP first, Paddle Merchant of Record fallback**) to `ADR-029` (`Accepted` for strategic direction & evaluation sequence only) and `STEP-031` documentation without implementing any adapter code or disturbing uncommitted `STEP-032`/`STEP-033` work.
 
 ## Key Requirements
+
 1. **Revalidate PayPal Subscriptions Eligibility:**
    - Check `https://developer.paypal.com/platforms/subscriptions/integrate/` (select partners only, BN code, INR unsupported) vs. direct first-party merchant Subscriptions (`https://developer.paypal.com/docs/subscriptions/integrate/`).
    - Assess India Individual/Sole Proprietor production access, BN code issuance, sandbox vs. production separation, required permissions, and commercial restrictions without confusing Orders v2 with Subscriptions.
