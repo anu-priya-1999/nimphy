@@ -112,10 +112,41 @@ export {
 export type {
   RulePackDbStatus,
   RulePackRecord,
+  RulePackV2Record,
   FindRulePacksCriteria,
+  FindRulePacksV2Criteria,
   PublishRulePackDbInput,
+  PublishRulePackV2DbInput,
   RulePackRepository,
 } from './rule-packs/types';
+
+// Global Publishing Platform Registry, Source, Route & Contractual Repositories (STEP-044 Phase B)
+export {
+  RegistryValidationError,
+  ContractualConflictError,
+  PgPlatformRegistryRepository,
+  createPgPlatformRegistryRepository,
+  PgSourceRegistryRepository,
+  createPgSourceRegistryRepository,
+  PgDistributionRouteRepository,
+  createPgDistributionRouteRepository,
+  PgContractualAgreementRepository,
+  createPgContractualAgreementRepository,
+  PgContractualAmendmentRepository,
+  createPgContractualAmendmentRepository,
+} from './rules/index';
+export type {
+  UpsertPlatformRegistryInput,
+  PlatformRegistryRepository,
+  RegisterSourceInput,
+  SourceRegistryRepository,
+  UpsertDistributionRouteInput,
+  DistributionRouteRepository,
+  CreateContractualAgreementInput,
+  ContractualAgreementRepository,
+  CreateContractualAmendmentInput,
+  ContractualAmendmentRepository,
+} from './rules/index';
 
 // Calculation Runs & Revision Rule Pack Pinning Repository (STEP-013)
 export {

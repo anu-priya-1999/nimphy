@@ -422,8 +422,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
     // Migration runner connects using migratorLoginPool, switches to nimphy_migrator, applies Migrations 001–004
     const report = await runMigrations(migratorLoginPool, { migrationsDir: MIGRATIONS_DIR });
 
-    expect(report.totalMigrations).toBe(9);
-    expect(report.appliedCount).toBe(9);
+    expect(report.totalMigrations).toBe(10);
+    expect(report.appliedCount).toBe(10);
     expect(report.skippedCount).toBe(0);
     expect(report.migrations[0]?.name).toBe('initial_schema');
     expect(report.migrations[0]?.status).toBe('applied');
@@ -447,7 +447,7 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
       const res = await client.query(
         'SELECT version, name FROM nimphy_meta.schema_migrations ORDER BY version ASC;',
       );
-      expect(res.rows).toHaveLength(9);
+      expect(res.rows).toHaveLength(10);
       expect(res.rows[0].version).toBe(1);
       expect(res.rows[0].name).toBe('initial_schema');
       expect(res.rows[1].version).toBe(2);
@@ -498,6 +498,9 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
         'case_purge_jobs',
         'case_purge_object_tasks',
         'case_revisions',
+        'contractual_agreements',
+        'contractual_amendments',
+        'distribution_routes',
         'dossier_artifacts',
         'dossier_upload_intents',
         'dossiers',
@@ -507,12 +510,14 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
         'memos',
         'orders',
         'payment_events',
+        'platform_registry',
         'price_points',
         'recurring_payments',
         'revision_rule_pack_selections',
         'rule_packs',
         'schema_migrations',
         'settlement_records',
+        'source_registry',
         'subscription_entitlements',
         'subscription_plans',
         'subscriptions',
@@ -985,8 +990,8 @@ describe('Database Foundation — Role Model, Non-Superuser Migrations & Runtime
 
         try {
           const rep = await runMigrations(migTargetPool, { migrationsDir: MIGRATIONS_DIR });
-          expect(rep.appliedCount).toBe(9);
-          expect(rep.totalMigrations).toBe(9);
+          expect(rep.appliedCount).toBe(10);
+          expect(rep.totalMigrations).toBe(10);
         } finally {
           await migTargetPool.end();
         }

@@ -115,3 +115,10 @@ export {
 } from './schema';
 
 export { type RulePackV2SelectionCriteria, findRulePacksV2, selectRulePackV2 } from './loader';
+
+// Registry Entry Types (STEP-044 Phase B)
+export type {
+  PlatformRegistryEntry,
+  SourceRegistryEntry,
+  DistributionRouteEntry,
+} from './registry';
