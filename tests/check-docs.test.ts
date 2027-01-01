@@ -186,14 +186,14 @@ Here is inline code: \`[Inline Code Link](another-non-existent.md)\`
   });
 
   describe('Documentation Status Vocabulary', () => {
-    it('verifies that all 29 canonical ADRs in 18-architecture-decision-records.md use valid status vocabulary', () => {
+    it('verifies that all 30 canonical ADRs in 18-architecture-decision-records.md use valid status vocabulary', () => {
       const result = validateDocumentationStatusVocabulary(archDir);
       expect(result.valid).toBe(true);
       expect(result.errors).toEqual([]);
-      expect(result.adrCount).toBe(29);
+      expect(result.adrCount).toBe(30);
 
       // Verify each ADR status is in canonical vocabulary
-      for (let i = 1; i <= 29; i++) {
+      for (let i = 1; i <= 30; i++) {
         const adrId = `ADR-${String(i).padStart(3, '0')}`;
         const status = result.adrStatuses[adrId];
         expect(status).toBeDefined();
@@ -202,6 +202,7 @@ Here is inline code: \`[Inline Code Link](another-non-existent.md)\`
       expect(result.adrStatuses['ADR-027']).toBe('Proposed');
       expect(result.adrStatuses['ADR-028']).toBe('Accepted');
       expect(result.adrStatuses['ADR-029']).toBe('Accepted');
+      expect(result.adrStatuses['ADR-030']).toBe('Accepted');
     });
 
     it('detects unrecognized ADR status values in mock ADR document', () => {

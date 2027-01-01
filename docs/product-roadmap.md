@@ -75,6 +75,7 @@ Detailed engineering specifications, dependencies, acceptance criteria, and Defi
 ### 3.1 `CALCULATE` — Publishing Economics & Title Business Case (`STEP-004`–`009`, `015`–`023`, `044`–`045`)
 
 - **Status:** Core deterministic engine, Rule Packs, UI, AI memo (`FakeLlmAdapter` dev/test), and Markdown/PDF dossier foundation **Implemented** (engineered as `UNDERWRITE`). Remaining enhancements: `STEP-044` (official Rule Packs) and `STEP-045` (production AI provider).
+- **Dependency Alignment:** `STEP-044` depends on `013`, `018`, `OQ-005`, and `OQ-006`, and can be implemented and technically verified independently of deferred payment steps (`STEP-026`–`STEP-039`). `STEP-043` (initial release gate) requires `STEP-039`, `STEP-040`–`042`, and `STEP-044`. `STEP-045` remains separately dependent on `021`, `035`, and `ADR-017`.
 - **Commercial Alignment:** `Free` users receive meaningful calculation access within approved usage limits; `Creator` and `Publisher` unlock expanded calculation, AI memo, and dossier export capabilities via the shared entitlement system (`STEP-025`, `STEP-035`).
 - **Release Gates:** `doc 22 §14`, `STEP-043`, `STEP-044` (no `TEST_*` packs in production), `STEP-045` (`ADR-017` provider approval).
 

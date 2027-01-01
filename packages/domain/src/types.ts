@@ -93,7 +93,7 @@ export const SCENARIO_DISCLAIMER_TEXT =
   'Illustrative scenarios for planning purposes only; not guaranteed financial outcomes.';
 
 /**
- * Publishing book format classifications.
+ * Publishing book format classifications (v1).
  * Doc 05 §M-01, doc 07 §4.
  */
 export const BOOK_FORMATS = Object.freeze(['ebook', 'paperback', 'hardcover'] as const);
@@ -102,6 +102,17 @@ export type BookFormat = (typeof BOOK_FORMATS)[number];
 export function isBookFormat(value: unknown): value is BookFormat {
   if (typeof value !== 'string') return false;
   return (BOOK_FORMATS as readonly string[]).includes(value);
+}
+
+/**
+ * Extended publishing book format classifications for Rule Pack v2 (ADR-030).
+ */
+export const BOOK_FORMATS_V2 = Object.freeze([...BOOK_FORMATS, 'audiobook'] as const);
+export type BookFormatV2 = (typeof BOOK_FORMATS_V2)[number];
+
+export function isBookFormatV2(value: unknown): value is BookFormatV2 {
+  if (typeof value !== 'string') return false;
+  return (BOOK_FORMATS_V2 as readonly string[]).includes(value);
 }
 
 /**

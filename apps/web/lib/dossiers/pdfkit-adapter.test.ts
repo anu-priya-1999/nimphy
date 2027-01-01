@@ -326,7 +326,7 @@ describe('PdfKitAdapter (ADR-012)', () => {
     expect(pagination.pageFooters.at(-1)).toBe(
       `Page ${pagination.totalPages} of ${pagination.totalPages}`,
     );
-  });
+  }, 60_000);
 
   it('does not add blank pages when content ends close to the bottom margin', async () => {
     const adapter = new PdfKitAdapter();

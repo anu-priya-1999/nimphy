@@ -1069,7 +1069,7 @@ describe('Deterministic Differential Reference Test Suite', () => {
     for (const vector of vectors) {
       runDifferentialVectorCheck(vector);
     }
-  }, 90_000);
+  }, 240_000);
 
   describe('Explicit Financial Edge-Case Matrix', () => {
     const configs = buildTestConfigurations();

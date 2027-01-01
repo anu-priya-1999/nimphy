@@ -73,10 +73,39 @@ export class RulePackIncompatibleError extends CalcEngineError {
 }
 
 /**
- * Thrown when a calculation produces an amount exceeding JavaScript safe integer bounds.
+ * Thrown when a calculation produces an amount exceeding JavaScript safe integer bounds
+ * or BigInt rational bit-length bounds.
  */
 export class CalcOverflowError extends CalcEngineError {
   constructor(message: string, details?: Record<string, unknown>) {
     super(message, 'CALC_OVERFLOW', details);
+  }
+}
+
+/**
+ * Thrown when an evaluation exceeds deterministic structural or operation budgets (ADR-030 §E).
+ */
+export class CalcBudgetExceededError extends CalcEngineError {
+  constructor(reason: string, message: string, details?: Record<string, unknown>) {
+    super(message, 'CALC_BUDGET_EXCEEDED', { reason, ...details });
+  }
+}
+
+/**
+ * Thrown when overlapping contractual agreements/amendments conflict or a user assumption
+ * attempts to override binding commercial terms (ADR-030 §C).
+ */
+export class CalcContractConflictError extends CalcEngineError {
+  constructor(reason: string, message: string, details?: Record<string, unknown>) {
+    super(message, 'CALC_CONTRACT_CONFLICT', { reason, ...details });
+  }
+}
+
+/**
+ * Thrown when a requested configuration is not production_supported or awaits evidence (OQ-005).
+ */
+export class CalcUnsupportedCoverageError extends CalcEngineError {
+  constructor(reason: string, message: string, details?: Record<string, unknown>) {
+    super(message, 'CALC_UNSUPPORTED_COVERAGE', { reason, ...details });
   }
 }

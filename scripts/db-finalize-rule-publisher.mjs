@@ -31,6 +31,166 @@ function sanitizeErrorMessage(message) {
 const PUBLISH_FUNCTION_SIGNATURE =
   'public.nimphy_publish_rule_pack(text, text, text, text, char(3), date, date, jsonb, text, text, date, text, text)';
 
+const PUBLISH_FUNCTION_V2_SIGNATURE =
+  'public.nimphy_publish_rule_pack_v2(text, text, text, text, text, text, text, char(3), text, text, text, jsonb, text, date, date, jsonb, text, uuid, text, date, uuid, text, text)';
+
+async function verifySinglePublisherFunction(client, proname) {
+  const procResult = await client.query(
+    `
+    SELECT
+      pg_get_userbyid(p.proowner) AS owner_name,
+      p.prosecdef,
+      p.proconfig,
+      (p.proacl IS NULL) AS proacl_is_null
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname = $1;
+  `,
+    [proname],
+  );
+
+  if (procResult.rows.length !== 1) {
+    throw new Error(
+      `Verification failed: expected 1 public.${proname} function, found ${procResult.rows.length}`,
+    );
+  }
+
+  const proc = procResult.rows[0];
+  if (proc.owner_name !== 'nimphy_rule_publisher') {
+    throw new Error(
+      `Verification failed: public.${proname} owner is "${proc.owner_name}", expected "nimphy_rule_publisher"`,
+    );
+  }
+  if (!proc.prosecdef) {
+    throw new Error(`Verification failed: public.${proname} is not SECURITY DEFINER`);
+  }
+  if (!(proc.proconfig ?? []).includes('search_path=public, pg_temp')) {
+    throw new Error(
+      `Verification failed: public.${proname} search_path is not locked to "public, pg_temp"`,
+    );
+  }
+  if (proc.proacl_is_null) {
+    throw new Error(`Verification failed: public.${proname} proacl is NULL`);
+  }
+
+  const aclResult = await client.query(
+    `
+    SELECT
+      a.grantee::int AS grantee_oid,
+      CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee_name,
+      a.privilege_type
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    CROSS JOIN LATERAL aclexplode(p.proacl) AS a
+    WHERE n.nspname = 'public'
+      AND p.proname = $1;
+  `,
+    [proname],
+  );
+
+  let hasOperatorExecute = false;
+  for (const entry of aclResult.rows) {
+    if (entry.privilege_type !== 'EXECUTE') {
+      throw new Error(
+        `Verification failed: unexpected privilege "${entry.privilege_type}" on public.${proname}`,
+      );
+    }
+    if (entry.grantee_oid === 0 || entry.grantee_name === 'PUBLIC') {
+      throw new Error(`Verification failed: PUBLIC retains EXECUTE on public.${proname}`);
+    }
+    if (entry.grantee_name === 'nimphy_operator') {
+      hasOperatorExecute = true;
+    } else if (entry.grantee_name !== 'nimphy_rule_publisher') {
+      throw new Error(
+        `Verification failed: unexpected grantee "${entry.grantee_name}" on public.${proname}`,
+      );
+    }
+  }
+  if (!hasOperatorExecute) {
+    throw new Error(
+      `Verification failed: nimphy_operator missing EXECUTE grant on public.${proname}`,
+    );
+  }
+}
+
+export async function verifyRulePublisherFinalization(client) {
+  await verifySinglePublisherFunction(client, 'nimphy_publish_rule_pack');
+
+  const v2ExistsRes = await client.query(`
+    SELECT count(*)::text AS cnt
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname = 'nimphy_publish_rule_pack_v2';
+  `);
+  if (Number(v2ExistsRes.rows[0]?.cnt ?? '0') > 0) {
+    await verifySinglePublisherFunction(client, 'nimphy_publish_rule_pack_v2');
+  }
+
+  const roleAttrResult = await client.query(`
+    SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolreplication
+    FROM pg_roles
+    WHERE rolname IN ('nimphy_operator', 'nimphy_rule_publisher');
+  `);
+
+  if (roleAttrResult.rows.length !== 2) {
+    throw new Error(
+      'Verification failed: nimphy_operator or nimphy_rule_publisher role is missing',
+    );
+  }
+
+  for (const role of roleAttrResult.rows) {
+    if (
+      role.rolcanlogin ||
+      role.rolsuper ||
+      role.rolcreatedb ||
+      role.rolcreaterole ||
+      role.rolbypassrls ||
+      role.rolreplication
+    ) {
+      throw new Error(`Verification failed: role "${role.rolname}" has insecure attributes`);
+    }
+  }
+
+  const pubMemberCheck = await client.query(`
+    SELECT count(*)::int AS cnt
+    FROM pg_auth_members pam
+    JOIN pg_roles r ON r.oid = pam.roleid OR r.oid = pam.member
+    WHERE r.rolname = 'nimphy_rule_publisher';
+  `);
+  if (pubMemberCheck.rows[0].cnt > 0) {
+    throw new Error(
+      'Verification failed: nimphy_rule_publisher must have zero members and zero parent roles',
+    );
+  }
+
+  const escalationResult = await client.query(`
+    SELECT
+      r.rolname AS principal,
+      pg_has_role(r.oid, 'nimphy_rule_publisher', 'MEMBER') AS can_assume_publisher
+    FROM pg_roles r
+    WHERE r.rolname IN (
+      'nimphy_migrator',
+      'nimphy_migrator_login',
+      'nimphy_app',
+      'nimphy_app_login',
+      'nimphy_purge',
+      'nimphy_purge_login',
+      'nimphy_operator',
+      'nimphy_operator_login'
+    );
+  `);
+
+  for (const row of escalationResult.rows) {
+    if (row.can_assume_publisher) {
+      throw new Error(
+        `Verification failed: principal "${row.principal}" can assume nimphy_rule_publisher`,
+      );
+    }
+  }
+}
+
 export async function finalizeRulePublisher(dbaDatabaseUrl) {
   const pool = new Pool({ connectionString: dbaDatabaseUrl });
   const client = await pool.connect();
@@ -55,81 +215,24 @@ export async function finalizeRulePublisher(dbaDatabaseUrl) {
       `GRANT EXECUTE ON FUNCTION ${PUBLISH_FUNCTION_SIGNATURE} TO nimphy_operator;`,
     );
 
-    const procResult = await client.query(`
-      SELECT
-        pg_get_userbyid(p.proowner) AS owner_name,
-        p.prosecdef,
-        p.proconfig,
-        (p.proacl IS NULL) AS proacl_is_null
+    const v2ExistsRes = await client.query(`
+      SELECT count(*)::text AS cnt
       FROM pg_proc p
       JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = 'public'
-        AND p.proname = 'nimphy_publish_rule_pack';
+        AND p.proname = 'nimphy_publish_rule_pack_v2';
     `);
-
-    if (procResult.rows.length !== 1) {
-      throw new Error(
-        `Verification failed: expected 1 public.nimphy_publish_rule_pack function, found ${procResult.rows.length}`,
+    if (Number(v2ExistsRes.rows[0]?.cnt ?? '0') > 0) {
+      await client.query(
+        `ALTER FUNCTION ${PUBLISH_FUNCTION_V2_SIGNATURE} OWNER TO nimphy_rule_publisher;`,
+      );
+      await client.query(`REVOKE ALL ON FUNCTION ${PUBLISH_FUNCTION_V2_SIGNATURE} FROM PUBLIC;`);
+      await client.query(
+        `GRANT EXECUTE ON FUNCTION ${PUBLISH_FUNCTION_V2_SIGNATURE} TO nimphy_operator;`,
       );
     }
 
-    const proc = procResult.rows[0];
-    if (proc.owner_name !== 'nimphy_rule_publisher') {
-      throw new Error(
-        `Verification failed: owner is "${proc.owner_name}", expected "nimphy_rule_publisher"`,
-      );
-    }
-    if (!proc.prosecdef) {
-      throw new Error('Verification failed: function is not SECURITY DEFINER');
-    }
-    if (!(proc.proconfig ?? []).includes('search_path=public, pg_temp')) {
-      throw new Error('Verification failed: search_path is not locked to "public, pg_temp"');
-    }
-    if (proc.proacl_is_null) {
-      throw new Error('Verification failed: function proacl is NULL');
-    }
-
-    const aclResult = await client.query(`
-      SELECT
-        a.grantee::int AS grantee_oid,
-        CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee_name,
-        a.privilege_type
-      FROM pg_proc p
-      JOIN pg_namespace n ON n.oid = p.pronamespace
-      CROSS JOIN LATERAL aclexplode(p.proacl) AS a
-      WHERE n.nspname = 'public'
-        AND p.proname = 'nimphy_publish_rule_pack';
-    `);
-
-    let hasOperatorExecute = false;
-    for (const entry of aclResult.rows) {
-      if (entry.privilege_type !== 'EXECUTE') {
-        throw new Error(`Verification failed: unexpected privilege "${entry.privilege_type}"`);
-      }
-      if (entry.grantee_oid === 0 || entry.grantee_name === 'PUBLIC') {
-        throw new Error('Verification failed: PUBLIC retains EXECUTE');
-      }
-      if (entry.grantee_name === 'nimphy_operator') {
-        hasOperatorExecute = true;
-      } else if (entry.grantee_name !== 'nimphy_rule_publisher') {
-        throw new Error(`Verification failed: unexpected grantee "${entry.grantee_name}"`);
-      }
-    }
-    if (!hasOperatorExecute) {
-      throw new Error('Verification failed: nimphy_operator missing EXECUTE grant');
-    }
-
-    const pubMemberCheck = await client.query(`
-      SELECT count(*)::int AS cnt
-      FROM pg_auth_members pam
-      JOIN pg_roles r ON r.oid = pam.roleid OR r.oid = pam.member
-      WHERE r.rolname = 'nimphy_rule_publisher';
-    `);
-    if (pubMemberCheck.rows[0].cnt > 0) {
-      throw new Error(
-        'Verification failed: nimphy_rule_publisher must have zero members and zero parent roles',
-      );
-    }
+    await verifyRulePublisherFinalization(client);
 
     await client.query('COMMIT');
     console.log('Privileged Rule Pack publisher finalization completed and verified.');

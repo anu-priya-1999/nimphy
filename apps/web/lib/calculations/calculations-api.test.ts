@@ -166,6 +166,8 @@ function createFakeDeps(options?: {
       return found;
     }),
     publishRulePack: vi.fn(),
+    findRulePacksV2ByCriteria: vi.fn(async () => []),
+    publishRulePackV2: vi.fn(),
   };
 
   const calcRepo: CalculationRepository = {

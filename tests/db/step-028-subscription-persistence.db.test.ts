@@ -53,7 +53,7 @@ describe('STEP-028 Subscription Persistence Expansion (Migration 009)', () => {
     const migRes = await pool.query<{ version: number; name: string }>(
       `SELECT version, name FROM nimphy_meta.schema_migrations ORDER BY version ASC`,
     );
-    expect(migRes.rows).toHaveLength(9);
+    expect(migRes.rows).toHaveLength(10);
     expect(migRes.rows[8]).toEqual({
       version: 9,
       name: 'subscription_persistence_expansion',
