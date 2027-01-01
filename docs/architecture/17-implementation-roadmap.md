@@ -27,6 +27,8 @@ Related: [02](02-product-scope-and-requirements.md), [12](12-testing-and-ai-eval
 | P6S | Subscription-first commercial foundation, multi-provider recurring billing & legacy retirement (`ADR-028` / `ADR-027`) | 025–039 |
 | P7 | Data lifecycle, security hardening, observability/restore & initial release gate | 040–043 |
 | P8 | `CALCULATE` remaining enhancements (official Rule Packs & production AI) | 044–045 |
+
+> **Dependency Clarification (`STEP-043` / `STEP-044` / `STEP-045`):** `STEP-044` (P8) depends on `013`, `018`, `OQ-005`, and `OQ-006`, so its implementation and technical verification can proceed independently of deferred payment steps (`P6S` `026`–`039`). `STEP-043` (P7 initial release gate) explicitly requires `STEP-039`, `STEP-040`–`042`, and `STEP-044` (no `TEST_*` Rule Packs in production). `STEP-045` remains separately dependent on `021`, `035`, and `ADR-017`.
 | P9 | `DISCOVER` pillar programme | 046–048 |
 | P10 | `VALIDATE` pillar programme | 049–051 |
 | P11 | `CREATE` pillar programme | 052–055 |
@@ -327,30 +329,37 @@ The prior unimplemented Phase 6 drafts (`STEP-026` Canonical capture `EP-023`, `
 - **Scope:** alerts and dashboards, backup verification, **restore drill including deletion-ledger replay**. **Depends on:** 040, 041. **Exit:** documented successful restore with no deleted data resurrected. **Docs:** 13, 15.
 
 ### STEP-043 Initial CALCULATE MVP & billing release readiness gate
-- **Scope:** run doc 22 §14 release criteria for the `CALCULATE` MVP and subscription billing; legal/tax items (`OQ-009`, `OQ-011`) and provider approvals resolved or explicitly accepted; sandbox E2E; go/no-go record. **Exit:** owner sign-off before live billing mode. **Docs:** all.
+- **Scope:** run doc 22 §14 release criteria for the `CALCULATE` MVP and subscription billing; legal/tax items (`OQ-009`, `OQ-011`) and provider approvals resolved or explicitly accepted; sandbox E2E; go/no-go record. Mandatory before initial production release; synthetic `TEST_*` Rule Packs are never permitted in production.
+- **Dependencies:** `039` (subscription E2E and payment readiness), `040` (data lifecycle and deletion), `041` (security and privacy hardening), `042` (observability, backups and restore drill), `044` (verified official production Rule Packs).
+- **Exit:** owner sign-off before live billing mode. **Docs:** all.
 
 ---
 
 ## Remaining CALCULATE Enhancements (`STEP-044`–`STEP-045`)
 
 ### STEP-044 Official marketplace Rule Pack sourcing, ingestion & freshness governance
-- **Step ID and title:** `STEP-044` — Official Marketplace Rule Pack Sourcing, Ingestion & Freshness Governance
+- **Step ID and title:** `STEP-044` — Universal Global Publishing Rules Engine, Platform Coverage & Freshness Governance (`ADR-030`)
 - **Programme/pillar:** `CALCULATE` (`UNDERWRITE` programme)
-- **Customer problem and expected outcome:** Publishers cannot rely on synthetic `TEST_*` packs for real decisions; they need dated, officially sourced marketplace royalty and print-cost Rule Packs.
-- **Objective:** Source, verify, and publish official dated Rule Packs (`OQ-006`) and enforce production quarantine of synthetic `TEST_*` packs.
-- **Scope:** Official Rule Pack authoring/verification for MVP marketplaces/formats (`OQ-005`), operator publishing workflow (`ADR-026`), effective-date/expiry warnings, and production `TEST_*` rejection guard.
-- **Explicit non-goals:** Scraping undocumented retailer pages or changing `@nimphy/calc-engine` math formulas.
-- **Dependencies:** `013`, `043`, `OQ-005`, `OQ-006`.
-- **Architecture and ADR references:** `doc 05` (`M-03`), `doc 06` (`rule_packs`), `ADR-006`, `ADR-026`, `RISK-011`.
-- **Domain and data considerations:** Immutable `rule_packs` rows with `source_ref`, `source_retrieved_at`, `effective_from`, `effective_to`, and RFC 8785 `content_hash`.
-- **Security and privacy requirements:** Least-privilege `nimphy_operator` / `nimphy_rule_publisher` execution (`ADR-026`); zero unverified rule mutation.
-- **AI and evidence requirements:** Rule Pack `source_ref` and `version` surface verbatim in `@nimphy/ai` context and `@nimphy/documents` dossiers.
-- **API and frontend scope:** `EP-014` metadata display, `RulePackChip` freshness/expiry warnings.
-- **Tests:** Schema validation, date-boundary selection, `TEST_*` production-block regression test, golden parity tests for real packs.
-- **Documentation and beginner-to-advanced learning deliverables:** Update `docs/DESIGN.md`, `OQ-005`, `OQ-006`, `prompts/step-044.md`, `learning/{implementation,interviews,notes}/step-044-official-rule-packs.md`.
-- **Acceptance criteria:** All production MVP marketplaces use verified official Rule Packs; `TEST_*` packs blocked in production.
-- **Definition of done:** `doc 22` §§1–4, 8, 12, 14(4) satisfied.
-- **Status and release gate:** **Planned — Gated on `OQ-005` & `OQ-006` owner sign-off.**
+- **Customer problem and expected outcome:** Publishers operate across diverse global retailers, POD networks, aggregators, and formats; they need a universal, auditable, dated Rule Pack v2 architecture grounded in verified first-party sources without breaking historical `v1` calculations.
+- **Objective:** Implement the `ADR-030` Rule Pack v2 schema, pure BigInt/rational waterfall engine, platform/source/contractual registries, Wave 1 configuration verification, and production `TEST_*` quarantine across internal Phases A–D ([step-044-global-publishing-rules-blueprint.md](../step-044-global-publishing-rules-blueprint.md)).
+- **Scope:**
+  - **Phase A (Authorized `2026-12-31`):** Rule Pack v2 discriminated-union schema and bounded validator (`@nimphy/rules`), expanded publishing currencies (`0`/`2`/`3` ISO 4217 exponents) and publishing/contract primitives (`@nimphy/domain`), and pure BigInt/rational waterfall + FX + contract precedence evaluator (`@nimphy/calc-engine` `v0.3.0`), preserving `v1` (`v0.2.0`) historical behavior.
+  - **Phase B:** Forward-only Migration `010` (`platform_registry`, `source_registry`, `distribution_routes`, `contractual_agreements`, `contractual_amendments`, `rule_packs` metadata, `nimphy_publish_rule_pack_v2`) and `@nimphy/persistence` repositories.
+  - **Phase C:** First-party reconciliation and validation of Wave 1 candidates (Amazon KDP, IngramSpark, Draft2Digital, Apple Books, Kobo Writing Life) at configuration level (`OQ-005`).
+  - **Phase D:** Production `TEST_*` quarantine, 90-day/14-day freshness governance (`OQ-006`), and coverage/provenance/estimate surfacing in `apps/web`, `@nimphy/ai`, and `@nimphy/documents`.
+  - Implementation and technical verification do not require payment integration or commercial release readiness.
+- **Explicit non-goals:** Scraping undocumented retailer pages, inventing missing platform/tax rules, changing `v1` historical calculation semantics, or implementing `OQ-009` tax calculations.
+- **Dependencies:** `013`, `018`, `OQ-005` (Resolved), `OQ-006` (Resolved), `ADR-030` (Accepted).
+- **Architecture and ADR references:** `doc 05` (`M-01`, `M-02`, `M-03`), `doc 06` (`rule_packs`), `ADR-005`, `ADR-006`, `ADR-024`, `ADR-026`, `ADR-030`, `RISK-011`.
+- **Domain and data considerations:** Immutable `rule_packs` rows with `source_id`, `source_retrieved_at`, `effective_from`, `effective_to`, and RFC 8785 `content_hash`, plus immutable `CalculationExecutionManifest` snapshots.
+- **Security and privacy requirements:** Least-privilege `nimphy_operator` / `nimphy_rule_publisher` execution (`ADR-026`); zero unverified rule mutation; strict `userId` scoping on contractual agreements/amendments (`P-06`); zero `eval`/expression strings.
+- **AI and evidence requirements:** Rule Pack `source_ref`, `version`, `coverageStatus`, and `valueKind` (`documented` vs `estimated`) surface verbatim in `@nimphy/ai` context and `@nimphy/documents` dossiers.
+- **API and frontend scope:** `EP-014` metadata display, `RulePackChip` freshness/expiry warnings, configuration-level coverage status and estimate badges.
+- **Tests:** Schema validation, formula-family & boundary tests, FX/waterfall conservation property tests, contract precedence/conflict tests, resource-budget tests, `v1` differential tests, and populated-DB PG `16.16`/`18.6` migration tests (Phase B+).
+- **Documentation and beginner-to-advanced learning deliverables:** Update `docs/DESIGN.md` per phase; create `prompts/step-044.md` and `learning/{implementation,interviews,notes}/step-044-*.md` upon completion.
+- **Acceptance criteria:** All Wave 1 `production_supported` configurations use verified first-party sources; `TEST_*` packs blocked in production; `v1` historical replay unchanged.
+- **Definition of done:** `doc 22` §§1–4, 8, 12, 14(4) satisfied (`STEP-043` and `STEP-067` remain the production release gates).
+- **Status and release gate:** **In Progress — Phase A Authorized (`2026-12-31`, `ADR-030` Accepted, `OQ-005`/`OQ-006` Resolved); production release remains gated on `STEP-043` and `STEP-067`.**
 
 ### STEP-045 Production AI provider evaluation, selection & live memo activation
 - **Step ID and title:** `STEP-045` — Production AI Provider Evaluation, Selection & Live Memo Activation
@@ -875,18 +884,26 @@ flowchart LR
   S36 --> L40[040 Data lifecycle]
   S7 --> L40
   P24 --> L40
-  S39 --> H41[041-043 Hardening, restore, initial gate]
+  S39 --> H41[041-042 Hardening, backups, restore]
   L40 --> H41
-  H41 --> C44[044-045 Official Rule Packs + Prod AI]
-  H41 --> D46[046-048 DISCOVER]
-  C45[045 Prod AI] --> D46
-  H41 --> V49[049-051 VALIDATE]
-  H41 --> CR52[052-055 CREATE]
+  S5 --> C44[044 Official Rule Packs]
+  S39 --> R43[043 Initial release gate]
+  L40 --> R43
+  H41 --> R43
+  C44 --> R43
+  S6 --> C45[045 Prod AI - ADR-017]
+  S35 --> C45
+  R43 --> D46[046-048 DISCOVER]
+  C45 --> D46
+  R43 --> V49[049-051 VALIDATE]
+  R43 --> CR52[052-055 CREATE]
   C45 --> CR52
-  H41 --> PR56[056-059 PRODUCE]
-  H41 --> OP60[060-062 OPTIMISE]
+  R43 --> PR56[056-059 PRODUCE]
+  R43 --> OP60[060-062 OPTIMISE]
   C44 --> OP60
-  C44 --> G63[063-067 Production-readiness & go-live]
+  R43 --> G63[063-067 Production-readiness & go-live]
+  C44 --> G63
+  C45 --> G63
   D46 --> G63
   V49 --> G63
   CR52 --> G63
