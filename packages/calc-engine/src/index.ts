@@ -24,6 +24,9 @@ export {
   NoMatchingRoyaltyTierError,
   RulePackIncompatibleError,
   CalcOverflowError,
+  CalcBudgetExceededError,
+  CalcContractConflictError,
+  CalcUnsupportedCoverageError,
 } from './errors';
 
 // Exact Rational Mathematics
@@ -98,3 +101,31 @@ export {
   type SensitivityCalculationTrace,
   type SensitivityResult,
 } from './sensitivity';
+
+// Rule Pack v2 Universal Waterfall Evaluator (ADR-030, v0.3.0)
+export {
+  CALC_ENGINE_V2_VERSION,
+  EVALUATOR_BUDGET_LIMITS,
+  bigIntBitLength,
+  BudgetedRationalContext,
+  convertCurrencyWithSnapshot,
+  resolveCommercialAuthority,
+  evaluateV2Waterfall,
+  evaluateV2Batch,
+  type ResolvedCommercialAuthority,
+  type CalcRoundingPolicyV2,
+  type CalcRoyaltyFormulaSpec,
+  type CalcRoyaltyTierV2,
+  type CalcPrintCostFormulaSpec,
+  type CalcDeliveryCostFormulaSpec,
+  type CalcTaxAndDeductionPolicyV2,
+  type CalcEligibilityPredicateV2,
+  type CalcDistributionRouteSpecV2,
+  type CalcRulePackContentV2,
+  type CalcRulePackV2,
+  type V2PerUnitInput,
+  type WaterfallStageRecord,
+  type V2PerUnitResult,
+  type V2BatchScenarioRequest,
+  type V2BatchResult,
+} from './v2';

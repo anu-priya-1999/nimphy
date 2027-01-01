@@ -4,41 +4,40 @@ import {
   MoneyOverflowError,
 } from '../errors/domain-error';
 import {
-  CurrencyCode,
-  getCurrencyMetadata,
+  type CurrencyCode,
+  type PublishingCurrencyCode,
   getMinorUnitExponent,
+  getPublishingCurrencyMetadata,
+  getPublishingMinorUnitExponent,
   parseCurrencyCode,
+  parsePublishingCurrencyCode,
 } from './currency';
 
 declare const MoneyBrand: unique symbol;
 
 /**
  * Immutable Money Value Object representing an exact financial amount in minor units
- * (e.g., cents, pence, yen) paired with an ISO-4217 currency code.
+ * (e.g., cents, pence, yen, fils) paired with an ISO-4217 currency code.
  *
  * Adheres strictly to Principle P-01 (deterministic core, no floats in money storage/calc),
  * ADR-005 (integer minor units, explicit currency, no silent rounding), and AGENTS.md §4.
  */
-export class Money {
+export class Money<C extends PublishingCurrencyCode = CurrencyCode> {
   declare readonly [MoneyBrand]: true;
 
   readonly amountMinor: number;
-  readonly currency: CurrencyCode;
+  readonly currency: C;
 
   /**
    * Private constructor to enforce boundary validation through factory methods.
    */
-  private constructor(amountMinor: number, currency: CurrencyCode) {
+  private constructor(amountMinor: number, currency: C) {
     this.amountMinor = Object.is(amountMinor, -0) ? 0 : amountMinor;
     this.currency = currency;
     Object.freeze(this);
   }
 
-  /**
-   * Safe factory creating an immutable Money value object from integer minor units.
-   * Rejects non-finite values, fractional minor units, unsafe integers, and unsupported currencies.
-   */
-  static of(amountMinor: number, currency: CurrencyCode | string): Money {
+  private static validateAmountMinor(amountMinor: number): void {
     if (typeof amountMinor !== 'number') {
       throw new InvalidMoneyError(
         `Amount must be a number, received: ${typeof amountMinor} (${String(amountMinor)})`,
@@ -61,25 +60,63 @@ export class Money {
         { amountMinor },
       );
     }
+  }
 
+  /**
+   * Safe factory creating an immutable Money value object from integer minor units.
+   * Rejects non-finite values, fractional minor units, unsafe integers, and unsupported v1 currencies.
+   */
+  static of(amountMinor: number, currency: CurrencyCode | string): Money<CurrencyCode> {
+    Money.validateAmountMinor(amountMinor);
     const validatedCurrency = parseCurrencyCode(currency);
     return new Money(amountMinor, validatedCurrency);
   }
 
   /**
-   * Creates a Money instance representing zero for the given currency.
+   * Safe factory creating an immutable Money value object for any Rule Pack v2 publishing currency
+   * (including 0-, 2-, and 3-decimal ISO 4217 currencies).
    */
-  static zero(currency: CurrencyCode | string): Money {
+  static ofPublishing(
+    amountMinor: number,
+    currency: PublishingCurrencyCode | string,
+  ): Money<PublishingCurrencyCode> {
+    Money.validateAmountMinor(amountMinor);
+    const validatedCurrency = parsePublishingCurrencyCode(currency);
+    return new Money(amountMinor, validatedCurrency);
+  }
+
+  /**
+   * Creates a Money instance representing zero for the given v1 currency.
+   */
+  static zero(currency: CurrencyCode | string): Money<CurrencyCode> {
     return Money.of(0, currency);
   }
 
   /**
-   * Safe decimal string parser that converts human-readable decimal strings
-   * (e.g. "19.99" for USD, "2500" for JPY) into minor units WITHOUT floating-point arithmetic.
-   *
-   * Rejects strings with more fractional digits than the currency permits, preventing silent rounding.
+   * Creates a Money instance representing zero for the given v2 publishing currency.
    */
-  static fromDecimal(decimalString: string, currency: CurrencyCode | string): Money {
+  static zeroPublishing(currency: PublishingCurrencyCode | string): Money<PublishingCurrencyCode> {
+    return Money.ofPublishing(0, currency);
+  }
+
+  /**
+   * Enforces same-currency invariant between two Money instances before arithmetic.
+   */
+  static assertSameCurrency(
+    a: Money<PublishingCurrencyCode>,
+    b: Money<PublishingCurrencyCode>,
+    operation = 'comparison',
+  ): void {
+    if (a.currency !== b.currency) {
+      throw new CurrencyMismatchError(a.currency, b.currency, operation);
+    }
+  }
+
+  private static parseDecimalForExponent(
+    decimalString: string,
+    validatedCurrency: string,
+    exponent: number,
+  ): number {
     if (typeof decimalString !== 'string') {
       throw new InvalidMoneyError(
         `Decimal representation must be a string, received: ${typeof decimalString}`,
@@ -92,9 +129,6 @@ export class Money {
         `Invalid decimal monetary format: "${decimalString}". Expected numeric string like "19.99" or "-5.00".`,
       );
     }
-
-    const validatedCurrency = parseCurrencyCode(currency);
-    const exponent = getMinorUnitExponent(validatedCurrency);
 
     const isNegative = trimmed.startsWith('-');
     const unsignedStr = isNegative ? trimmed.slice(1) : trimmed;
@@ -116,11 +150,9 @@ export class Money {
         );
       }
 
-      const amountMinor = isNegative ? -wholeNum : wholeNum;
-      return Money.of(amountMinor, validatedCurrency);
+      return isNegative ? -wholeNum : wholeNum;
     }
 
-    // Currencies with positive exponents (e.g. 2 for USD, EUR, GBP, CAD, AUD)
     if (fracStr.length > exponent) {
       throw new InvalidMoneyError(
         `Currency ${validatedCurrency} supports at most ${exponent} decimal places without rounding; received "${decimalString}" with ${fracStr.length} decimal places.`,
@@ -137,8 +169,30 @@ export class Money {
       );
     }
 
-    const amountMinor = isNegative ? -combinedNum : combinedNum;
+    return isNegative ? -combinedNum : combinedNum;
+  }
+
+  /**
+   * Safe decimal string parser that converts human-readable decimal strings
+   * (e.g. "19.99" for USD, "2500" for JPY) into minor units WITHOUT floating-point arithmetic.
+   *
+   * Rejects strings with more fractional digits than the currency permits, preventing silent rounding.
+   */
+  static fromDecimal(decimalString: string, currency: CurrencyCode | string): Money<CurrencyCode> {
+    const validatedCurrency = parseCurrencyCode(currency);
+    const exponent = getMinorUnitExponent(validatedCurrency);
+    const amountMinor = Money.parseDecimalForExponent(decimalString, validatedCurrency, exponent);
     return Money.of(amountMinor, validatedCurrency);
+  }
+
+  static fromDecimalPublishing(
+    decimalString: string,
+    currency: PublishingCurrencyCode | string,
+  ): Money<PublishingCurrencyCode> {
+    const validatedCurrency = parsePublishingCurrencyCode(currency);
+    const exponent = getPublishingMinorUnitExponent(validatedCurrency);
+    const amountMinor = Money.parseDecimalForExponent(decimalString, validatedCurrency, exponent);
+    return Money.ofPublishing(amountMinor, validatedCurrency);
   }
 
   /**
@@ -163,7 +217,7 @@ export class Money {
   /**
    * Returns a copy of the other Money or throws if currency mismatch.
    */
-  private assertSameCurrency(other: Money, operation: string): void {
+  private assertSameCurrency(other: Money<PublishingCurrencyCode>, operation: string): void {
     if (this.currency !== other.currency) {
       throw new CurrencyMismatchError(this.currency, other.currency, operation);
     }
@@ -172,7 +226,7 @@ export class Money {
   /**
    * Adds another Money amount. Currencies must match strictly.
    */
-  add(other: Money): Money {
+  add(other: Money<C>): Money<C> {
     this.assertSameCurrency(other, 'addition');
     const sum = this.amountMinor + other.amountMinor;
     if (!Number.isSafeInteger(sum)) {
@@ -187,7 +241,7 @@ export class Money {
   /**
    * Subtracts another Money amount. Currencies must match strictly.
    */
-  subtract(other: Money): Money {
+  subtract(other: Money<C>): Money<C> {
     this.assertSameCurrency(other, 'subtraction');
     const difference = this.amountMinor - other.amountMinor;
     if (!Number.isSafeInteger(difference)) {
@@ -205,7 +259,7 @@ export class Money {
    * For decimal factors (e.g. "0.29"), use `multiplyDecimal()`.
    * For rational fractions (e.g. 29/100 or 3/2), use `multiplyRatio()`.
    */
-  multiply(factor: number): Money {
+  multiply(factor: number): Money<C> {
     if (typeof factor !== 'number' || !Number.isFinite(factor)) {
       throw new InvalidMoneyError(
         `Multiplication factor must be a finite number, received: ${String(factor)}`,
@@ -228,7 +282,7 @@ export class Money {
    * If the result produces a fractional minor unit, throws InvalidMoneyError (no silent rounding).
    * If the result exceeds safe integer range, throws MoneyOverflowError.
    */
-  multiplyDecimal(decimalString: string): Money {
+  multiplyDecimal(decimalString: string): Money<C> {
     if (typeof decimalString !== 'string') {
       throw new InvalidMoneyError(
         `Decimal multiplier must be a string, received: ${typeof decimalString}`,
@@ -262,7 +316,7 @@ export class Money {
    * Throws InvalidMoneyError if denominator is zero or if the product produces a fractional minor unit.
    * Throws MoneyOverflowError if the integer result exceeds safe integer range [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER].
    */
-  multiplyRatio(numerator: bigint | number, denominator: bigint | number): Money {
+  multiplyRatio(numerator: bigint | number, denominator: bigint | number): Money<C> {
     let numBig: bigint;
     if (typeof numerator === 'bigint') {
       numBig = numerator;
@@ -324,7 +378,7 @@ export class Money {
   /**
    * Returns a negated Money instance (e.g. 500 -> -500, -500 -> 500, 0 -> 0).
    */
-  negate(): Money {
+  negate(): Money<C> {
     const negated = this.amountMinor === 0 ? 0 : -this.amountMinor;
     return new Money(negated, this.currency);
   }
@@ -332,7 +386,7 @@ export class Money {
   /**
    * Returns the absolute value of this Money instance.
    */
-  abs(): Money {
+  abs(): Money<C> {
     return new Money(Math.abs(this.amountMinor), this.currency);
   }
 
@@ -352,7 +406,7 @@ export class Money {
    * Returns -1 if this < other, 1 if this > other, and 0 if equal.
    * Throws CurrencyMismatchError if currencies differ.
    */
-  compare(other: Money): number {
+  compare(other: Money<C>): number {
     this.assertSameCurrency(other, 'comparison');
     if (this.amountMinor < other.amountMinor) return -1;
     if (this.amountMinor > other.amountMinor) return 1;
@@ -371,26 +425,26 @@ export class Money {
     return this.amountMinor < 0;
   }
 
-  greaterThan(other: Money): boolean {
+  greaterThan(other: Money<C>): boolean {
     return this.compare(other) > 0;
   }
 
-  greaterThanOrEqual(other: Money): boolean {
+  greaterThanOrEqual(other: Money<C>): boolean {
     return this.compare(other) >= 0;
   }
 
-  lessThan(other: Money): boolean {
+  lessThan(other: Money<C>): boolean {
     return this.compare(other) < 0;
   }
 
-  lessThanOrEqual(other: Money): boolean {
+  lessThanOrEqual(other: Money<C>): boolean {
     return this.compare(other) <= 0;
   }
 
   /**
    * Serializes to pure JSON object matching API and DB schemas: { amountMinor: number, currency: CurrencyCode }.
    */
-  toJSON(): { amountMinor: number; currency: CurrencyCode } {
+  toJSON(): { amountMinor: number; currency: C } {
     return {
       amountMinor: this.amountMinor,
       currency: this.currency,
@@ -399,10 +453,10 @@ export class Money {
 
   /**
    * Converts the amount to a deterministic decimal string without floating-point math.
-   * E.g. USD 1999 -> "19.99", USD -450 -> "-4.50", USD 5 -> "0.05", JPY 2500 -> "2500".
+   * E.g. USD 1999 -> "19.99", USD -450 -> "-4.50", BHD 1500 -> "1.500", JPY 2500 -> "2500".
    */
   toDecimalString(): string {
-    const exponent = getMinorUnitExponent(this.currency);
+    const exponent = getPublishingMinorUnitExponent(this.currency);
     if (exponent === 0) {
       return String(this.amountMinor);
     }
@@ -422,7 +476,7 @@ export class Money {
    * E.g. "$19.99", "-$4.50", "¥2500".
    */
   toFormattedString(): string {
-    const meta = getCurrencyMetadata(this.currency);
+    const meta = getPublishingCurrencyMetadata(this.currency);
     const isNegative = this.amountMinor < 0;
     const absMinor = BigInt(Math.abs(this.amountMinor));
     const exponent = meta.minorUnitExponent;

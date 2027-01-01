@@ -88,3 +88,30 @@ export {
   TEST_HARDCOVER_GLOBAL_1_0_0,
   SYNTHETIC_TEST_PACKS,
 } from './synthetic';
+
+// Rule Pack v2 Schema, Validation & Selection (ADR-030)
+export {
+  RULE_PACK_V2_LIMITS,
+  type ConsumptionUnitLabel,
+  type LibraryLendingModel,
+  type VatHandlingMode,
+  type RoyaltyFormulaSpec,
+  type RoyaltyTierV2,
+  type PrintCostLeafFormula,
+  type PrintCostBracket,
+  type PrintCostFormulaSpec,
+  type DeliveryCostFormulaSpec,
+  type TaxAndDeductionPolicy,
+  type EligibilityPredicate,
+  type DistributionRouteSpec,
+  type RulePackContentV2,
+  type RulePackV2,
+  isValidBoundedDecimal,
+  measureAstComplexity,
+  validateRulePackContentV2,
+  validateRulePackV2,
+  parseRulePackV2,
+  safeParseRulePackV2,
+} from './schema';
+
+export { type RulePackV2SelectionCriteria, findRulePacksV2, selectRulePackV2 } from './loader';
